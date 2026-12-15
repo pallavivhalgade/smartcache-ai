@@ -1,0 +1,5 @@
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0
+# The OpenAI SDK's transport types are used to construct realistic test errors.
+httpx2==2.14.0

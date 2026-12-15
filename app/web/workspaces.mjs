@@ -1,0 +1,29 @@
+// These identifiers select intentionally public demos, never private customers.
+export const WORKSPACES = {
+  northstar:{name:'Northstar Gear',initial:'N',question:'How do I return unworn shoes?',
+    questions:['How do I return unworn shoes?','What is the process for returning shoes I have not worn?','Can I return shoes worn outside?','How do I reset my password?']},
+  harbor:{name:'Harbor Outfitters',initial:'H',question:'What is your return policy?',questions:['What is your return policy?','How do I return unworn shoes?']},
+};
+
+export function workspaceProfile(company) {
+  if (!Object.hasOwn(WORKSPACES,company)) throw new Error('Unknown public workspace');
+  return WORKSPACES[company];
+}
+
+export function createCompanyHistory() {
+  const buckets=new Map();
+  return {
+    records(company) {
+      workspaceProfile(company);
+      if (!buckets.has(company)) buckets.set(company,[]);
+      return buckets.get(company);
+    },
+    add(company,record) {
+      if (record.company !== company) throw new Error('History company does not match the request');
+      const rows=this.records(company);
+      rows.unshift(record); if (rows.length > 200) rows.length=200;
+    },
+    clear(company) { workspaceProfile(company); buckets.delete(company); },
+    clearAll() { buckets.clear(); },
+  };
+}

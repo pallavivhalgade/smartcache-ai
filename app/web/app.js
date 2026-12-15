@@ -1,0 +1,443 @@
+import {createPreview, summarize, summarizeSavings, summarizeUsage, providerUsage, responseLabel, responseStep, comparisonIsVerified, failureDetails, failureLabel, RequestError} from './preview.mjs';
+import {workspaceProfile,createCompanyHistory} from './workspaces.mjs';
+
+const $ = selector => document.querySelector(selector);
+const state = {source:'preview', key:'', ready:false, mode:null, provider:null, semanticEnabled:null, publicConfig:null, busy:false, epoch:0,
+  company:'northstar',histories:createCompanyHistory(),get records(){return this.histories.records(this.company);},selected:null,preview:createPreview()};
+const names = {exact_hit:'Exact match', semantic_hit:'Semantic match', miss:'Fresh answer', bypass:'Not cached'};
+const classes = {exact_hit:'exact', semantic_hit:'semantic', miss:'fresh', bypass:''};
+const views = {
+  playground:['Playground','Good answers. Less repetition.','Ask once. Reuse carefully. See what happens behind every answer.'],
+  activity:['Activity','Every question, a clearer picture.','Review the requests and answers from this browser session.'],
+  analytics:['Session analytics','Understand your answer traffic.','A transparent view of this session. No invented savings or background metrics.'],
+  guide:['How it works','A useful answer takes the safe path.','Get to know exact matches, semantic reuse and fresh answers.'],
+  isolation:['Tenant isolation','Two companies. Separate answers.','Compare Northstar Gear and Harbor Outfitters, then verify that their data stays separate.'],
+};
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function icon(name) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg','use');
+  node.setAttribute('aria-hidden','true'); use.setAttribute('href',`#${name}`); node.append(use); return node;
+}
+let toastTimer;
+function toast(message) {
+  clearTimeout(toastTimer); $('#toast').textContent = message; $('#toast').hidden = false;
+  toastTimer = setTimeout(() => { $('#toast').hidden = true; }, 3500);
+}
+function setView(view) {
+  if (!views[view]) return;
+  document.querySelectorAll('.view').forEach(node => { node.hidden = node.id !== `view-${view}`; });
+  document.querySelectorAll('.nav-item[data-view]').forEach(button => {
+    const selected = button.dataset.view === view;
+    button.classList.toggle('active',selected);
+    if (selected) button.setAttribute('aria-current','page'); else button.removeAttribute('aria-current');
+  });
+  const [label,title,description] = views[view];
+  $('#breadcrumb').textContent = label; $('#page-title').textContent = title; $('#page-description').textContent = description;
+  $('#company-switcher').hidden=['guide','isolation'].includes(view);
+}
+function openSettings() { if (state.publicConfig?.enabled) return usePublic(); $('#connect-dialog').showModal(); }
+$('#settings').addEventListener('click',openSettings);
+$('#connect-top').addEventListener('click',() => {
+  if (state.publicConfig?.enabled && state.source !== 'public') usePublic();
+  setView('playground'); $('#question').focus();
+});
+$('#connection-button').addEventListener('click',() => state.publicConfig?.enabled ? setView('guide') : openSettings());
+$('#close-dialog').addEventListener('click',() => $('#connect-dialog').close());
+document.querySelectorAll('[data-view]').forEach(button => button.addEventListener('click',() => setView(button.dataset.view)));
+
+async function request(path, key, options = {}) {
+  let response;
+  try {
+    response = await fetch(path,{...options, headers:{...(key ? {Authorization:`Bearer ${key}`} : {}),'Content-Type':'application/json'}, cache:'no-store'});
+  } catch { throw new RequestError('Could not reach the workspace. Check your connection and try again.',0); }
+  let body;
+  try { body = await response.json(); }
+  catch { throw new RequestError('The workspace returned an unexpected response. Please try again later.',response.status); }
+  if (!response.ok) {
+    const friendly = {
+      401:'The access key was not accepted. Ask your workspace owner for the correct SmartCache key.',
+      403:'This request is not allowed for your workspace.',
+      422:'Check your question. It must contain between 1 and 2,000 characters.',
+      429:'The public allowance or request limit is reached. Cached answers may still be available; try later or use the offline preview.',
+      502:'The answer provider could not return a usable answer. Please try again later.',
+      503:'The workspace or answer provider is not ready. Contact your workspace owner, or use the offline preview.',
+      504:'The request took too long. Please try again later.',
+    };
+    const details=failureDetails(response.status,response.headers);
+    throw new RequestError(details.message || friendly[response.status] || 'The request could not be completed. Please try again later.',response.status,details);
+  }
+  return body;
+}
+function resetSession(all=false) {
+  state.epoch += 1;
+  if (all) state.histories.clearAll(); else state.histories.clear(state.company);
+  state.preview.clear(); state.selected = null;
+  $('#result').replaceChildren(emptyState()); $('#copy-answer').hidden = true;
+  $('#answer-subtitle').textContent = 'A little context behind every response.';
+  updatePath(null); renderStats(); renderActivity(); renderBreakdown();
+}
+
+function renderCompany() {
+  const profile=workspaceProfile(state.company);
+  $('#workspace-name').textContent=profile.name; $('#workspace-avatar').textContent=profile.initial;
+  $('#company-support-description').textContent=state.company === 'harbor' ? 'Harbor Outfitters · Approved return-policy sample, no AI call.' : 'How can we help with your Northstar Gear questions?';
+  $('#company-topic').textContent=state.company === 'harbor' ? 'Public return-policy sample' : 'Returns & password resets';
+  $('#generation-step-label').textContent=state.company === 'harbor' ? 'Load sample' : 'Fresh answer';
+  $('#question').placeholder=profile.question;
+  $('#company-switcher > div > p:last-child').textContent=`Showing ${profile.name}'s answers, history and metrics only. Both are public demo companies.`;
+  document.querySelectorAll('.company-tabs button[data-company]').forEach(button => {
+    button.setAttribute('aria-pressed',String(button.dataset.company === state.company));
+    button.disabled=state.busy || (button.dataset.company === 'harbor' && !state.publicConfig?.company_samples_enabled);
+  });
+  const suggestions=$('#question-suggestions');
+  if (suggestions.dataset.company !== state.company) {
+    suggestions.dataset.company=state.company;
+    suggestions.replaceChildren(element('p','NEED A STARTING POINT?'));
+    profile.questions.forEach((question,index) => {
+      const button=element('button'); button.type='button'; button.dataset.question=question;
+      button.append(element('span',String(index+1).padStart(2,'0')),document.createTextNode(question),icon('arrow'));
+      suggestions.append(button);
+    });
+  }
+}
+
+function switchCompany(company) {
+  workspaceProfile(company);
+  if (state.busy) { toast('Wait for the current question to finish.'); return; }
+  if (company === 'harbor') {
+    if (!state.publicConfig?.company_samples_enabled) { toast('Harbor public samples are not available on this server.'); return; }
+    if (state.source !== 'public') usePublic();
+  }
+  state.company=company; state.epoch+=1; state.selected=null;
+  $('#result').replaceChildren(emptyState()); $('#copy-answer').hidden=true; updatePath(null);
+  if (state.records.length) renderAnswer(state.records[0]);
+  else $('#answer-subtitle').textContent=`Answers for ${workspaceProfile(company).name}.`;
+  $('#question').value=workspaceProfile(company).question; updateCharacters();
+  refreshSession(); updateMode(); setView('playground');
+}
+document.querySelectorAll('.company-tabs button[data-company]').forEach(button => button.addEventListener('click',() => switchCompany(button.dataset.company)));
+
+$('#check-isolation').addEventListener('click',async () => {
+  const button = $('#check-isolation');
+  const result = $('#isolation-result');
+  button.disabled = true; result.setAttribute('aria-busy','true');
+  result.replaceChildren(element('p','Checking the restricted database login and company boundary…'));
+  try {
+    const data = await request('/demo/isolation','');
+    const labels = {restricted_database_login:'Restricted database account',forced_row_security:'Forced row security on all four protected tables',server_owned_tenant:'Company fixed and bound on the server',wrong_context_access_blocked:'Existing company row hidden under a different company context'};
+    if (!data.checks || !Object.keys(labels).every(key => data.checks[key] === true)) throw new Error('The workspace protection checks did not pass.');
+    result.replaceChildren(element('strong',data.workspace_name),element('p',data.verification));
+    const list = element('ul',undefined,'isolation-checks');
+    for (const label of Object.values(labels)) list.append(element('li',`Passed · ${label}`));
+    result.append(list,element('p',data.scope,'muted'));
+  } catch (error) {
+    result.replaceChildren(element('strong','Protection could not be verified'),element('p',error.message));
+  } finally {
+    button.disabled = false; result.setAttribute('aria-busy','false');
+  }
+});
+
+$('#compare-companies').addEventListener('click',async () => {
+  const button=$('#compare-companies');
+  const result=$('#comparison-result');
+  button.disabled=true; result.setAttribute('aria-busy','true');
+  result.replaceChildren(element('p',"Loading each company's own sample and checking database separation…"));
+  for (const company of ['northstar','harbor']) {
+    $(`#${company}-policy`).textContent="Checking this company's data…";
+    $(`#${company}-cache`).textContent='Checking';
+  }
+  try {
+    const data=await request('/demo/isolation/compare','',{method:'POST',body:JSON.stringify({})});
+    if (!comparisonIsVerified(data)) throw new Error('The two-company separation checks did not pass.');
+    for (const company of data.companies) {
+      $(`#${company.company}-policy`).textContent=company.answer;
+      $(`#${company.company}-cache`).textContent=company.cache_status === 'exact_hit' ? 'Own-company exact cache hit' : 'Approved sample loaded into own cache';
+    }
+    result.replaceChildren(element('strong','Verified: two companies, separate data. No mixed answers.'),
+      element('p','Northstar received its 30-day policy. Harbor received its 14-day policy. Cross-company reads and company-context bypass attempts were blocked in both directions.'),
+      element('p','Real PostgreSQL records · Separate restricted logins · No AI calls · Public fictional samples','muted'));
+    button.textContent='Repeat to check separate caches';
+  } catch (error) {
+    for (const company of ['northstar','harbor']) {
+      $(`#${company}-policy`).textContent='Company data could not be verified. Please try later.';
+      $(`#${company}-cache`).textContent='Not verified';
+    }
+    result.replaceChildren(element('strong','Company separation could not be verified'),element('p',error.message));
+  } finally {
+    button.disabled=false; result.setAttribute('aria-busy','false');
+  }
+});
+function updateMode() {
+  renderCompany();
+  const preview = state.source === 'preview';
+  const publicDemo = state.source === 'public';
+  const sample = publicDemo && state.company === 'harbor';
+  const provider = state.provider === 'groq' ? 'Groq' : state.provider === 'openai' ? 'OpenAI' : 'Configured provider';
+  const label = preview ? 'Offline preview' : !state.ready ? 'Demo unavailable' : publicDemo ? sample ? 'Harbor · Public sample' : `Northstar · ${provider}` : state.mode === 'demo' ? 'Connected · Demo provider' : `Connected · ${provider}`;
+  $('#mode-pill').replaceChildren(element('i'),document.createTextNode(label));
+  $('#mode-pill').className = `mode-pill ${preview ? '' : state.ready ? 'live' : 'unavailable'}`;
+  $('#profile-status').textContent = label;
+  $('#connect-top').replaceChildren(document.createTextNode(publicDemo ? 'Open chatbot' : state.publicConfig?.enabled ? 'Use live demo' : preview ? 'Try offline preview' : 'Open chatbot'),icon('arrow'));
+  $('#submit-label').textContent = preview ? 'Try question' : state.ready ? 'Ask question' : 'Demo unavailable';
+  $('#submit').disabled = state.busy || (!preview && !state.ready);
+  $('#settings').hidden = Boolean(state.publicConfig?.enabled);
+  $('.profile strong').textContent = state.publicConfig?.enabled ? 'Public access · No key needed' : 'Workspace access';
+  document.body.dataset.publicDemo = String(publicDemo);
+  $('[data-step="semantic"]').hidden = publicDemo;
+  document.querySelectorAll('.request-path b')[1].hidden = publicDemo;
+  $('#notice').classList.toggle('warning',!preview && !state.ready);
+  $('#notice-text').replaceChildren();
+  const strong = element('strong',preview ? "You're exploring the offline preview. " : !state.ready ? 'The public demo needs setup. ' : publicDemo ? 'Welcome to the public portfolio demo. ' : state.mode === 'demo' ? 'Connected to an offline demo provider. ' : 'Your workspace is connected. ');
+  const detail = preview ? 'Try sample support questions. No AI or database requests are made.' : !state.ready ? 'Please use the offline preview while the owner finishes setup.' : publicDemo ? `No key or signup needed. Ask about returns or password resets and compare cache vs AI responses. Fresh AI answers are limited to ${state.publicConfig.generation_limit_per_minute ?? 2} per minute and ${state.publicConfig.generation_limit_per_day} per day, shared across visitors. Valid cached answers do not use the fresh-AI allowance.` : state.mode === 'demo' ? 'Requests use the real backend and database with deterministic demo answers. No AI quality or savings claims.' : `${provider} answers your questions. ${state.semanticEnabled ? 'Exact and semantic caching are enabled.' : 'Exact caching is enabled; semantic lookup is off.'} Usage follows your provider account plan and limits.`;
+  const hosting = publicDemo && state.publicConfig.hosting === 'cloud' ? 'Cloud hosted. No local server needs to stay running. ' : '';
+  if (sample) strong.textContent='Harbor Outfitters public sample workspace. ';
+  $('#notice-text').append(strong,document.createTextNode(hosting + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
+  $('#notice-action').textContent = preview ? state.publicConfig?.enabled ? 'Use live demo ↗' : 'About this demo ↗' : 'Use offline preview ↗';
+  $('#metric-hits-note').textContent = preview ? 'Illustrative exact + semantic examples' : publicDemo ? 'Answers returned from PostgreSQL cache' : state.semanticEnabled ? 'Exact + semantic responses' : 'Exact-match responses';
+  $('#metric-latency-note').textContent = 'Cache / AI requests only';
+  $('[data-step="generate"] i').textContent = publicDemo ? '2' : '3';
+}
+function usePreview() {
+  if (state.busy) { toast('Wait for the current question to finish.'); return; }
+  state.source = 'preview'; state.key = ''; state.ready = false; state.mode = null; state.provider = null; state.semanticEnabled = null;
+  state.company='northstar';
+  $('#key').value = ''; $('#connection').textContent = 'Not connected'; $('#connection').classList.remove('error');
+  resetSession(true); updateMode(); $('#connect-dialog').close(); toast('Offline preview is ready. This starts a fresh session.');
+}
+function usePublic() {
+  if (state.busy || !state.publicConfig?.enabled) return;
+  const config = state.publicConfig;
+  state.source='public'; state.key=''; state.ready=config.configured;
+  state.company='northstar';
+  state.mode=config.mode; state.provider=config.provider; state.semanticEnabled=false;
+  $('#key').value=''; resetSession(true); updateMode(); setView('playground');
+}
+async function initializePublicDemo() {
+  try {
+    const config = await request('/demo/config','');
+    if (config.enabled) { state.publicConfig=config; usePublic(); }
+  } catch { /* Offline preview stays available when the service cannot be reached. */ }
+}
+$('#use-preview').addEventListener('click',usePreview);
+$('#notice-action').addEventListener('click',() => state.source === 'preview' ? state.publicConfig?.enabled ? usePublic() : setView('guide') : usePreview());
+$('#connect-form').addEventListener('submit',async event => {
+  event.preventDefault();
+  if (state.busy) { toast('Wait for the current question to finish.'); return; }
+  const key = $('#key').value.trim();
+  if (!key) { $('#connection').textContent = 'Enter the SmartCache access key provided by your workspace owner.'; $('#key').focus(); return; }
+  $('#connect').disabled = true; $('#connection').classList.remove('error'); $('#connection').textContent = 'Checking workspace access…';
+  try {
+    const status = await request('/status',key);
+    let ready = false;
+    try { await request('/ready',key); ready = true; }
+    catch (error) { if (![503,504].includes(error.status)) throw error; }
+    state.key = key; state.source = 'connected'; state.ready = ready; state.mode = status.mode;
+    state.company='northstar';
+    state.provider = status.provider; state.semanticEnabled = status.semantic_enabled;
+    $('#key').value = ''; resetSession(true); updateMode();
+    $('#connection').textContent = ready ? 'Workspace connected. A new session is ready.' : 'Access confirmed, but the workspace is not ready. Ask your owner to complete the provider/database setup, or use the offline preview.';
+    if (ready) { $('#connect-dialog').close(); toast('Workspace connected.'); }
+  } catch (error) {
+    $('#connection').textContent = error.message; $('#connection').classList.add('error');
+  } finally { $('#connect').disabled = false; }
+});
+
+function emptyState() {
+  const wrapper = element('div',undefined,'empty-state');
+  const illustration = element('div',undefined,'empty-illustration');
+  illustration.append(element('span',undefined,'orbit orbit-one'),element('span',undefined,'orbit orbit-two'));
+  const center = element('span',undefined,'center-bolt'); center.append(icon('bolt')); illustration.append(center);
+  illustration.append(element('span','✓','satellite satellite-one'),element('span','↗','satellite satellite-two'));
+  const tags = element('div',undefined,'empty-tags'); ['Exact match','Semantic match','Fresh answer'].forEach(text => tags.append(element('span',text)));
+  wrapper.append(illustration,element('h3','Your next answer starts here.'),element('p',"Ask a question or choose an example. We'll show the answer and how it was found."),tags); return wrapper;
+}
+function updatePath(response) {
+  const selected = responseStep(response);
+  $('.request-path').hidden = response?.response_origin === 'policy';
+  document.querySelectorAll('[data-step]').forEach(node => node.classList.toggle('selected',node.dataset.step === selected));
+}
+
+function usageLabels(record) {
+  const usage=providerUsage(record);
+  if (usage.kind === 'offline') {
+    const label=record.source === 'preview' ? 'Preview' : 'Demo';
+    return {calls:label,tokens:label};
+  }
+  return {calls:usage.calls === null ? 'Unknown' : String(usage.calls),
+    tokens:usage.tokens === null ? usage.kind === 'failed' ? 'Unknown' : 'Not reported' : usage.tokens.toLocaleString()};
+}
+function renderAnswer(record) {
+  if (record.company !== state.company) return;
+  state.selected = record;
+  const result = $('#result'); result.replaceChildren();
+  $('#answer-subtitle').textContent = record.question;
+  $('#copy-answer').hidden = Boolean(record.error);
+  if (record.error) {
+    updatePath(null);
+    const card = element('div',undefined,'error-card');
+    card.append(element('h3',failureLabel(record)),element('p',record.error));
+    const settings = element('button',state.publicConfig?.enabled ? 'Use offline preview' : 'Workspace settings','text-button'); settings.type = 'button'; settings.addEventListener('click',state.publicConfig?.enabled ? usePreview : openSettings); card.append(settings);
+    result.append(card); return;
+  }
+  const data = record.response;
+  const badges = element('div');
+  badges.append(element('span',responseLabel(data),`result-tag ${classes[data.cache_status] || ''}`));
+  if (record.source === 'preview') badges.append(element('span','Preview example','preview-label'));
+  else if (data.response_origin === 'policy') badges.append(element('span','Support guidance · No AI call','preview-label'));
+  else if (data.response_origin === 'cache') badges.append(element('span','From PostgreSQL cache','preview-label'));
+  else if (data.response_origin === 'llm') badges.append(element('span','From Groq AI','preview-label'));
+  else if (data.response_origin === 'sample') badges.append(element('span',`${workspaceProfile(record.company).name} public sample · No AI call`,'preview-label'));
+  else if (data.model === 'offline-demo') badges.append(element('span','Connected demo provider','preview-label'));
+  result.append(badges,element('p',data.answer,'answer-text'));
+  if (data.response_origin === 'policy' && state.publicConfig?.questions) {
+    const options = element('div',undefined,'faq-options');
+    options.append(element('p','You can continue with one of these questions:'));
+    for (const question of workspaceProfile(state.company).questions) {
+      const button = element('button',question,'button secondary'); button.type='button';
+      button.addEventListener('click',() => {
+        if (state.busy) return;
+        $('#question').value=question; updateCharacters(); $('#question').focus();
+      });
+      options.append(button);
+    }
+    result.append(options);
+  }
+  const explanations = {
+    exact_hit:'A reusable answer was found for the same question and compatible workspace settings.',
+    semantic_hit:'A compatible answer was reused for reviewed wording with the same meaning. Similarity alone is never enough.',
+    miss:'A new answer was prepared because no safe reusable answer was found.',
+    bypass:'This question was kept out of the shared answer cache.',
+  };
+  result.append(element('p',data.response_origin === 'sample' ? 'This approved public sample uses only the selected company\'s database login and cache records. No AI call or AI-token savings are claimed.' : data.response_origin === 'policy' ? 'Local support guidance. No AI call, cache lookup, or API allowance used.' : (record.source === 'preview' ? 'Illustrative example only. ' : '') + (explanations[data.cache_status] || '') + (record.source === 'preview' ? ' No server cache, embeddings or AI calls were used.' : ''),'answer-explainer'));
+  const details = element('details',undefined,'answer-details'); details.append(element('summary','View request details'));
+  const list = element('dl',undefined,'detail-grid');
+  const pairs = [
+    ['Source',record.source === 'preview' ? 'Offline browser example' : record.source === 'public' ? 'Public backend' : 'Connected backend'],
+    ['Model',data.response_origin === 'policy' ? 'Local support guidance' : data.model],
+    ['Response time',record.source === 'preview' ? 'Not measured for preview' : Number.isFinite(data.elapsed_ms) ? `${data.elapsed_ms.toFixed(1)} ms (server reported)` : 'Unavailable'],
+    ['Tokens',data.usage ? `${data.usage.input_tokens} input · ${data.usage.output_tokens} output · ${data.usage.total_tokens} total` : 'No provider usage reported'],
+    ['AI calls made',usageLabels(record).calls],
+    ['Request ID',data.request_id || 'Preview only'],['Cache detail',({public_faq_only:'Support topics only',clarification_needed:'More detail needed'})[data.cache_reason] || data.cache_reason],['Meaning check',data.semantic_reason],
+    ['AI calls saved by cache',Number.isInteger(data.llm_calls_saved) ? String(data.llm_calls_saved) : 'Unavailable'],
+    ['Estimated tokens saved',Number.isInteger(data.estimated_tokens_saved) ? String(data.estimated_tokens_saved) : 'Unavailable'],
+    ['Estimate basis',data.savings_basis === 'prior_provider_usage' ? 'Previous provider usage; counterfactual savings estimate' : data.savings_basis === 'character_estimate' ? 'Characters ÷ 4; rough estimate, not measured API usage' : 'No estimate needed'],
+  ];
+  pairs.forEach(([label,value]) => { list.append(element('dt',label),element('dd',value || 'Unavailable')); });
+  details.append(list); result.append(details); updatePath(data);
+}
+function renderStats() {
+  const summary = summarize(state.records);
+  $('#metric-requests').textContent = summary.requests;
+  $('#metric-hits').textContent = summary.hits;
+  $('#metric-rate').textContent = summary.rate === null ? '—' : `${Math.round(summary.rate * 100)}%`;
+  $('#metric-latency').textContent = summary.median === null ? '—' : `${Math.round(summary.median)} ms`;
+  $('#nav-count').textContent = state.records.length;
+  const savings = summarizeSavings(state.records);
+  const usage = summarizeUsage(state.records);
+  const callsPartial=usage.unknownCalls > 0 || usage.failedRequests > 0;
+  const tokensPartial=usage.unreportedReplies > 0 || usage.failedRequests > 0;
+  $('#metric-calls-made').textContent=usage.callsMade === null ? '—' : `${callsPartial ? '≥' : ''}${usage.callsMade}`;
+  $('#metric-tokens-used').textContent=usage.reportedTokens === null ? '—' : `${tokensPartial ? '≥' : ''}${usage.reportedTokens.toLocaleString()}`;
+  $('#metric-calls-made-note').textContent=usage.callsMade === null ? 'No confirmed live call count yet' : callsPartial ? 'Confirmed calls; some request usage is unknown' : 'Actual generation calls in successful replies';
+  $('#metric-tokens-used-note').textContent=usage.reportedTokens === null ? usage.unreportedReplies ? 'Provider did not report token usage' : 'No reported live usage yet' : tokensPartial ? 'Reported subtotal; some usage is unavailable' : 'Provider-reported usage; cache/local replies use 0';
+  $('#metric-calls-saved').textContent = savings.callsSaved === null ? '—' : savings.callsSaved;
+  $('#metric-tokens-saved').textContent = savings.tokensSaved === null ? '—' : `~${savings.tokensSaved.toLocaleString()}`;
+  $('#metric-tokens-saved-note').textContent=savings.unestimatedHits ? `${savings.unestimatedHits} cache hit(s) have no token estimate; total may be partial` : 'Estimated usage avoided by cache; separate from usage above';
+  $('#reported-tokens').textContent = usage.reportedTokens === null ? 'Provider usage is unavailable; it is not recorded as zero.' : `${usage.reportedTokens.toLocaleString()} tokens reported for successful replies.${tokensPartial ? ' Some usage is unavailable; this is a subtotal.' : ''}${usage.failedRequests ? ' Usage for failures after a possible provider call is unknown.' : ''} Requests confirmed blocked before AI use zero provider tokens.`;
+}
+function activityTable(records) {
+  if (!records.length) return element('div','No requests yet. Ask your first question in the playground.','activity-empty');
+  const wrap = element('div',undefined,'table-wrap'); const table = element('table',undefined,'activity-table');
+  const head = element('thead'); const header = element('tr'); ['QUESTION','RESULT','AI CALLS','TOKENS USED','RESPONSE','TIME'].forEach(label => header.append(element('th',label))); head.append(header);
+  const body = element('tbody');
+  records.forEach(record => {
+    const row = element('tr'); const questionCell = element('td'); const button = element('button',record.question,'activity-question');
+    button.type = 'button'; button.addEventListener('click',() => { setView('playground'); renderAnswer(record); $('#result').scrollIntoView({block:'center',behavior:'auto'}); }); questionCell.append(button);
+    const outcome = element('td'); outcome.append(element('span',record.error ? failureLabel(record) : responseLabel(record.response),`result-tag ${record.error ? '' : classes[record.response.cache_status] || ''}`));
+    if (record.source === 'preview') outcome.append(element('span','Preview','preview-label'));
+    const timing = record.response?.elapsed_ms;
+    const usage=usageLabels(record);
+    row.append(questionCell,outcome,element('td',usage.calls,'activity-time'),element('td',usage.tokens,'activity-time'),element('td',record.source === 'preview' ? 'Example' : Number.isFinite(timing) ? `${Math.round(timing)} ms` : '—','activity-time'),element('td',record.created.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),'activity-time'));
+    body.append(row);
+  });
+  table.append(head,body); wrap.append(table); return wrap;
+}
+function renderActivity() {
+  $('#recent-activity').replaceChildren(activityTable(state.records.slice(0,4)));
+  $('#all-activity').replaceChildren(activityTable(state.records));
+}
+function renderBreakdown() {
+  const root = $('#breakdown'); root.replaceChildren();
+  for (const source of ['preview','connected']) {
+    const rows = state.records.filter(row => (source === 'preview' ? row.source === 'preview' : row.source !== 'preview') && row.response);
+    const section = element('div',undefined,'breakdown-group'); section.append(element('h3',source === 'preview' ? 'Offline preview examples' : 'Backend responses'));
+    if (!rows.length) section.append(element('p','No answers in this category yet.','muted'));
+    else for (const [status,name] of Object.entries(state.company === 'harbor' ? {...names,miss:'Sample loaded'} : names)) {
+      const count = rows.filter(row => row.response.cache_status === status).length;
+      const row = element('div',undefined,'bar-row'); const label = element('div',undefined,'bar-label'); label.append(element('span',name),element('span',`${count} / ${rows.length}`));
+      const bar = element('progress'); bar.max = rows.length; bar.value = count; bar.setAttribute('aria-label',`${name}: ${count} of ${rows.length}`);
+      row.append(label,bar); section.append(row);
+    }
+    root.append(section);
+  }
+}
+function refreshSession() { renderStats(); renderActivity(); renderBreakdown(); }
+$('#clear-history').addEventListener('click',() => {
+  if (state.busy) { toast('Wait for the current question to finish.'); return; }
+  resetSession(); toast('Session cleared. Server cache entries were not deleted.');
+});
+$('#copy-answer').addEventListener('click',async () => {
+  if (!state.selected?.response) return;
+  try { await navigator.clipboard.writeText(state.selected.response.answer); toast('Answer copied.'); }
+  catch { toast('Copy is unavailable in this browser. Select the answer text to copy it.'); }
+});
+function updateCharacters() { $('#char-count').textContent = `${$('#question').value.length.toLocaleString()} / 2,000`; }
+$('#question').addEventListener('input',updateCharacters);
+$('#question').addEventListener('keydown',event => {
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); if (!$('#submit').disabled) $('#ask-form').requestSubmit(); }
+});
+$('#question-suggestions').addEventListener('click',event => {
+  const button=event.target.closest('button[data-question]');
+  if (!button || state.busy) return;
+  $('#question').value=button.dataset.question; updateCharacters(); $('#question').focus();
+});
+$('#ask-form').addEventListener('submit',async event => {
+  event.preventDefault();
+  if (state.busy) return;
+  const question = $('#question').value.trim();
+  if (!question || question.length > 2000) { toast('Enter a question between 1 and 2,000 characters.'); return; }
+  if (state.source === 'connected' && (!state.key || !state.ready)) { openSettings(); return; }
+  state.busy = true; updateMode(); $('#result').setAttribute('aria-busy','true'); $('#copy-answer').hidden = true;
+  const loading = element('div',undefined,'loading'); loading.append(element('span',undefined,'spinner'),element('span',state.source === 'preview' ? 'Preparing the offline example…' : 'Checking the cache and preparing your answer…')); $('#result').replaceChildren(loading);
+  const company=state.company;
+  const record = {question,company,source:state.source,created:new Date()};
+  const epoch = state.epoch;
+  try {
+    if (state.source === 'preview') record.response = state.preview.answer(question);
+    else record.response = await request(company === 'harbor' ? '/demo/company/ask' : state.source === 'public' ? '/demo/ask' : '/ask',state.source === 'public' ? '' : state.key,{method:'POST',body:JSON.stringify(company === 'harbor' ? {company,question} : {question})});
+    if (typeof record.response.answer !== 'string' || !record.response.answer.trim()) throw new Error('The workspace returned no usable answer. Please try again later.');
+  } catch (error) {
+    record.error = error.message; delete record.response;
+    record.errorStatus=error.status; record.errorCode=error.code; record.retryAfter=error.retryAfter;
+    record.providerNotStarted=error.providerNotStarted === true;
+    if (error.status === 401) { state.key = ''; state.ready = false; }
+  } finally {
+    if (epoch === state.epoch && company === state.company) {
+      state.histories.add(company,record);
+      renderAnswer(record); refreshSession();
+    }
+    state.busy = false; updateMode(); $('#result').setAttribute('aria-busy','false');
+  }
+});
+window.addEventListener('pagehide',() => {
+  state.key = ''; state.source = 'preview'; state.ready = false; state.mode = null; state.provider = null; state.semanticEnabled = null;
+  state.company='northstar'; $('#key').value = ''; resetSession(true); updateMode();
+});
+refreshSession(); updateMode(); updateCharacters();
+initializePublicDemo();

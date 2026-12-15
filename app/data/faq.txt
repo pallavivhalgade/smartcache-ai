@@ -1,0 +1,21 @@
+Northstar Gear — fictional public FAQ
+Version: 1
+Region: India
+Language: English
+
+This is invented demonstration material, not a real retailer's policy.
+The local answer service uses this file as approved demonstration context.
+
+Q: How do I return unworn shoes?
+A: Unworn standard shoes can be returned within 30 days of delivery. Open
+   Orders, select the item, and choose Return. Final-sale items are excluded.
+
+Q: Can I return shoes worn outside?
+A: Shoes worn outside are not eligible under this demonstration return policy.
+
+Q: How do I reset my password?
+A: Select Forgot password on the sign-in page and follow the email instructions.
+   Never share your password with the support chatbot.
+
+Q: Can the FAQ tell me where my personal refund is?
+A: No. Personal refund status requires the retailer's authorized support workflow.

@@ -1,0 +1,37 @@
+name: smartcache-ai
+
+x-postgres: &postgres
+  image: pgvector/pgvector:0.8.7-pg17-trixie
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+    start_period: 5s
+
+services:
+  postgres:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-smartcache}
+      POSTGRES_DB: ${DB_NAME:-smartcache}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in your environment}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  postgres-test:
+    <<: *postgres
+    profiles: [test]
+    environment:
+      POSTGRES_USER: smartcache_test
+      POSTGRES_DB: smartcache_test
+      POSTGRES_PASSWORD: ${TEST_DB_PASSWORD:?Set TEST_DB_PASSWORD in your environment}
+    ports:
+      - "127.0.0.1::5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+
+volumes:
+  postgres_data:
