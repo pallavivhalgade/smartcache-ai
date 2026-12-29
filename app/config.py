@@ -135,17 +135,33 @@ def load_cache_settings() -> CacheSettings:
 class SemanticSettings(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
     enabled: bool = True
-    embedding_model: Literal["text-embedding-3-small"] = "text-embedding-3-small"
+    embedding_provider: Literal["openai", "local_minilm"] = "openai"
+    embedding_model: Literal["text-embedding-3-small", "all-MiniLM-L6-v2-onnx-avx2"] = "text-embedding-3-small"
+    local_model_dir: str | None = None
     dimensions: int = Field(default=1536, ge=1, le=1536)
     threshold: float = Field(default=0.95, ge=-1, le=1, allow_inf_nan=False)
     timeout_seconds: float = Field(default=10, gt=0, le=60, allow_inf_nan=False)
 
 
+    @model_validator(mode="after")
+    def compatible_embedding_provider(self):
+        if self.embedding_provider == "local_minilm":
+            if self.embedding_model != "all-MiniLM-L6-v2-onnx-avx2" or self.dimensions != 384:
+                raise ValueError("Local MiniLM requires its pinned model and 384 dimensions")
+        elif self.embedding_model != "text-embedding-3-small":
+            raise ValueError("OpenAI embedding model must be compatible")
+        return self
+
+
 def load_semantic_settings() -> SemanticSettings:
+    provider = os.getenv("SEMANTIC_EMBEDDING_PROVIDER", "openai")
+    local = provider == "local_minilm"
     return SemanticSettings(
+        embedding_provider=provider,
+        local_model_dir=os.getenv("LOCAL_MINILM_MODEL_DIR", "").strip() or None,
         enabled=os.getenv("SEMANTIC_CACHE_ENABLED", "false" if os.getenv("LLM_PROVIDER") == "groq" else "true"),
-        embedding_model=os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
-        dimensions=os.getenv("OPENAI_EMBEDDING_DIMENSIONS", "1536"),
+        embedding_model="all-MiniLM-L6-v2-onnx-avx2" if local else os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+        dimensions=384 if local else os.getenv("OPENAI_EMBEDDING_DIMENSIONS", "1536"),
         threshold=os.getenv("SEMANTIC_SIMILARITY_THRESHOLD", "0.95"),
         timeout_seconds=os.getenv("EMBEDDING_TIMEOUT_SECONDS", "10"),
     )

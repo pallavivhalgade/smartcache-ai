@@ -23,6 +23,7 @@ def block_live_openai(monkeypatch):
         "CACHE_TENANT_ID", "CACHE_TTL_SECONDS",
         "SEMANTIC_CACHE_ENABLED", "OPENAI_EMBEDDING_MODEL", "OPENAI_EMBEDDING_DIMENSIONS",
         "SEMANTIC_SIMILARITY_THRESHOLD", "EMBEDDING_TIMEOUT_SECONDS",
+        "SEMANTIC_EMBEDDING_PROVIDER", "LOCAL_MINILM_MODEL_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
     # Provider tests replace this guard with a mocked SDK context manager.

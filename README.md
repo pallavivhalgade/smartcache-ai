@@ -188,6 +188,17 @@ and deterministic mocked LLM/embedding providers. Generated reports distinguish
 measured database/request behavior from estimated token and cost scenarios. Synthetic
 provider results do not establish real-world LLM quality or billing savings.
 
+### Free local semantic embeddings
+
+An optional CPU-based, pinned MiniLM ONNX encoder supports 384-dimensional
+semantic caching without an OpenAI embedding key. The local demo can run with
+no inference API calls. The hosted public demo remains unchanged; local
+embedding support is not a cloud deployment. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
+In a small fictional 42-case non-exact query diagnostic, the reviewed-question
+gate made four correct and zero incorrect semantic hits at 0.70; similarity-only
+made fourteen correct and seven incorrect hits. This is not a production
+accuracy, latency, or cost-savings claim.
+
 ## Repository structure
 
 ```text

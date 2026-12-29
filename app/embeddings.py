@@ -1,20 +1,25 @@
-"""Bounded asynchronous OpenAI embeddings; no text or credentials in errors."""
+"""Bounded asynchronous OpenAI or local MiniLM embeddings; no text or credentials in errors."""
 
 import asyncio
 from dataclasses import dataclass
 import math
+from pathlib import Path
 
 from openai import APIError, APITimeoutError, AsyncOpenAI
 from pydantic import ValidationError
 
-from app.config import SemanticSettings, load_semantic_settings, load_settings
+from app.config import SemanticSettings, load_semantic_settings, load_settings, load_deployment_settings
 
 
 EMBEDDING_VERSION = "openai-question-strip-v1"
 
 
-def current_embedding_version():
+def current_embedding_version(settings=None):
     import os
+    settings = settings or load_semantic_settings()
+    if settings.embedding_provider == "local_minilm":
+        from app.local_embeddings import VERSION
+        return VERSION
     return "offline-demo-v1" if os.getenv("APP_MODE", "live") == "demo" else EMBEDDING_VERSION
 
 
@@ -46,7 +51,7 @@ def embedding_is_current(embedding: QuestionEmbedding) -> bool:
         return False
     return (
         settings.enabled and embedding.model == settings.embedding_model
-        and embedding.dimensions == settings.dimensions and embedding.version == current_embedding_version()
+        and embedding.dimensions == settings.dimensions and embedding.version == current_embedding_version(settings)
     )
 
 
@@ -82,13 +87,37 @@ class OpenAIEmbeddingProvider:
         )
 
 
-def create_embedding_provider() -> OpenAIEmbeddingProvider:
+class LocalMiniLMEmbeddingProvider:
+    def __init__(self, settings: SemanticSettings):
+        self.settings = settings
+
+    async def embed(self, question: str) -> QuestionEmbedding:
+        from app.local_embeddings import VERSION, encode_question
+        try:
+            vector = await asyncio.wait_for(
+                asyncio.to_thread(encode_question, Path(self.settings.local_model_dir), question),
+                timeout=self.settings.timeout_seconds,
+            )
+            return QuestionEmbedding(tuple(vector), self.settings.embedding_model, 384, VERSION)
+        except asyncio.TimeoutError:
+            raise EmbeddingError("embedding_timeout") from None
+        except Exception:
+            # No path, question, provider exception, or other private details.
+            raise EmbeddingError("local_embedding_unavailable") from None
+
+
+def create_embedding_provider():
     import os
-    if os.getenv("APP_MODE", "live") == "demo":
-        from app.demo import DemoEmbeddingProvider
-        return DemoEmbeddingProvider()
     try:
-        settings, credentials = load_semantic_settings(), load_settings()
+        settings = load_semantic_settings()
+        if settings.embedding_provider == "local_minilm":
+            if load_deployment_settings().cloud or not settings.local_model_dir:
+                raise EmbeddingError("embedding_unconfigured")
+            return LocalMiniLMEmbeddingProvider(settings)
+        if os.getenv("APP_MODE", "live") == "demo":
+            from app.demo import DemoEmbeddingProvider
+            return DemoEmbeddingProvider()
+        credentials = load_settings()
     except ValidationError:
         raise EmbeddingError("invalid_embedding_configuration") from None
     if credentials.openai_api_key is None:

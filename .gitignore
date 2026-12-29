@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv/
+.embedding-venv/
+model-minilm/
+minilm_vectors.json
+minilm_diagnostic.json
+local_minilm_vectors.json
+embedding_diagnostic.json
+__pycache__/
+*.py[cod]
+.pytest_cache/

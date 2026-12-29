@@ -3,15 +3,15 @@
 Free local CPU inference using the Apache-2.0 model
 [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2),
 quantized ONNX AVX2 variant. No OpenAI or other inference API key is needed.
-This is a diagnostic of retrieval and the reviewed-question gate, not the
-actual production cache path or a deployment change.
+The offline diagnostic and optional local runtime share the same pinned encoder.
+The hosted production configuration is unchanged.
 
 ## Reproduce
 
 Python 3.12, x86-64 CPU with AVX2 support. In an isolated environment:
 ```powershell
 python -m venv .embedding-venv
-.\.embedding-venv\Scripts\python.exe -m pip install numpy==2.3.5 onnxruntime==1.32.0 tokenizers==0.21.4
+.\.embedding-venv\Scripts\python.exe -m pip install -r requirements-local-embeddings.txt
 mkdir model-minilm
 $rev = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 $base = "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/$rev"
@@ -43,3 +43,39 @@ uses a different embedding model and has semantic lookup disabled. This test
 does not assess PostgreSQL isolation, actual cache latency, billing savings,
 or the correctness of generated answers. Do not enable production caching
 based solely on these results.
+
+## Run the optional local application integration
+
+Install the optional dependencies into the existing application virtual environment
+(after the normal README setup). Download the pinned model as above, then in
+PowerShell from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-local-embeddings.txt
+$env:SEMANTIC_EMBEDDING_PROVIDER = "local_minilm"
+$env:LOCAL_MINILM_MODEL_DIR = (Resolve-Path .\model-minilm).Path
+$env:SEMANTIC_CACHE_ENABLED = "true"
+$env:SEMANTIC_SIMILARITY_THRESHOLD = "0.70"
+.\scripts\start-local.ps1
+```
+
+This starts offline generation with real local embeddings; no paid API key is
+needed. The 0.70 threshold is for this fictional, reviewed diagnostic only, not
+a production setting. Ask "How do I return unworn shoes?" then repeat it, then
+ask "How can I send back shoes that are still unworn?" to observe miss, exact
+hit, and semantic hit with a fresh local cache. Existing exact entries without
+vectors are not automatically backfilled; use a fresh local test tenant or
+wait for expiry. No hosted settings or database migration are needed.
+The local encoder is explicitly unavailable in cloud mode. Missing assets,
+corrupt files, busy inference or timeouts fail closed to the existing
+generation/exact-cache path; no paid embedding fallback is attempted.
+
+Run the real-model test (add `--run-postgres` with Docker running to include
+the isolated database round-trip):
+```powershell
+$env:SMARTCACHE_TEST_MINILM_DIR = (Resolve-Path .\model-minilm).Path
+.\.venv\Scripts\python.exe -m pytest -q tests/test_local_embeddings.py
+```
+
+Without that environment variable the real-model test skips, and the
+database regression uses a deterministic 384-dimensional vector.
