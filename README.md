@@ -2,11 +2,11 @@
 
 [![Tests](https://github.com/pallavivhalgade/smartcache-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/pallavivhalgade/smartcache-ai/actions/workflows/ci.yml)
 
-**A cloud-hosted support chatbot that reuses approved answers and keeps company data separate.**
+**Multi-tenant LLM caching and observability platform with a bounded public demo.**
 
 [Live demo](https://smartcache-ai-five.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
 
-SmartCache AI checks for a safe, reusable answer before asking an LLM to generate
+The observability workspace reports request outcomes, latency, model usage and the recorded semantic evaluation. The bounded fictional support workload demonstrates cache safety. SmartCache AI checks for a safe, reusable answer before asking an LLM to generate
 another one. Its dashboard shows the answer source, response time, provider tokens
 used, and estimated tokens saved. The public demo needs no signup or visitor API key.
 
@@ -17,7 +17,7 @@ Free-tier limits, cold starts and external outages can still affect availability
 ## Try the demo
 
 1. Open the [live website](https://smartcache-ai-five.vercel.app/).
-2. Select **Northstar Gear** and ask: **How do I return unworn shoes?**
+2. Open **Request playground**, select **Northstar Gear** and ask: **How do I return unworn shoes?**
 3. Repeat the question. A compatible, unexpired saved answer can show **Exact match**.
 4. Ask **Can I return shoes worn outside?** A changed condition needs a different answer.
 5. Select **Harbor Outfitters** to view its separate 14-day public return-policy sample.

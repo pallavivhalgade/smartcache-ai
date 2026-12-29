@@ -1,3 +1,4 @@
+import {BENCHMARK} from './benchmark.mjs';
 import {createPreview, summarize, summarizeSavings, summarizeUsage, providerUsage, responseLabel, responseStep, comparisonIsVerified, failureDetails, failureLabel, RequestError} from './preview.mjs';
 import {workspaceProfile,createCompanyHistory} from './workspaces.mjs';
 
@@ -7,10 +8,12 @@ const state = {source:'preview', key:'', ready:false, mode:null, provider:null, 
 const names = {exact_hit:'Exact match', semantic_hit:'Semantic match', miss:'Fresh answer', bypass:'Not cached'};
 const classes = {exact_hit:'exact', semantic_hit:'semantic', miss:'fresh', bypass:''};
 const views = {
-  playground:['Playground','Good answers. Less repetition.','Ask once. Reuse carefully. See what happens behind every answer.'],
-  activity:['Activity','Every question, a clearer picture.','Review the requests and answers from this browser session.'],
-  analytics:['Session analytics','Understand your answer traffic.','A transparent view of this session. No invented savings or background metrics.'],
-  guide:['How it works','A useful answer takes the safe path.','Get to know exact matches, semantic reuse and fresh answers.'],
+  overview:['Overview','Cache overview','Inspect cache outcomes, request latency and model usage for the selected workspace.'],
+  playground:['Request playground','Request playground','Run a sample prompt and inspect the cache decision and provider response.'],
+  activity:['Request logs','Request logs','Inspect request outcomes, timing and token usage from this session.'],
+  analytics:['Analytics','Session analytics','Measured backend activity and separately labeled offline illustrations.'],
+  evaluation:['Evaluation lab','Evaluation lab','Explore recorded MiniLM evaluation results without changing production settings.'],
+  guide:['Architecture','Cache architecture','Exact lookup, guarded semantic reuse and provider fallback.'],
   isolation:['Tenant isolation','Two companies. Separate answers.','Compare Northstar Gear and Harbor Outfitters, then verify that their data stays separate.'],
 };
 function element(tag, text, className) {
@@ -39,7 +42,9 @@ function setView(view) {
   });
   const [label,title,description] = views[view];
   $('#breadcrumb').textContent = label; $('#page-title').textContent = title; $('#page-description').textContent = description;
-  $('#company-switcher').hidden=['guide','isolation'].includes(view);
+  $('#company-switcher').hidden=['guide','isolation','evaluation'].includes(view);
+  $('.metrics').hidden=['guide','isolation','evaluation'].includes(view);
+  $('.usage-explanation').hidden=$('.metrics').hidden;
 }
 function openSettings() { if (state.publicConfig?.enabled) return usePublic(); $('#connect-dialog').showModal(); }
 $('#settings').addEventListener('click',openSettings);
@@ -79,14 +84,14 @@ function resetSession(all=false) {
   if (all) state.histories.clearAll(); else state.histories.clear(state.company);
   state.preview.clear(); state.selected = null;
   $('#result').replaceChildren(emptyState()); $('#copy-answer').hidden = true;
-  $('#answer-subtitle').textContent = 'A little context behind every response.';
+  $('#answer-subtitle').textContent = 'Inspect the response and cache decision.';
   updatePath(null); renderStats(); renderActivity(); renderBreakdown();
 }
 
 function renderCompany() {
   const profile=workspaceProfile(state.company);
   $('#workspace-name').textContent=profile.name; $('#workspace-avatar').textContent=profile.initial;
-  $('#company-support-description').textContent=state.company === 'harbor' ? 'Harbor Outfitters · Approved return-policy sample, no AI call.' : 'How can we help with your Northstar Gear questions?';
+  $('#company-support-description').textContent=state.company === 'harbor' ? 'Harbor Outfitters · Approved return-policy sample, no AI call.' : 'Northstar · hosted LLM request sample.';
   $('#company-topic').textContent=state.company === 'harbor' ? 'Public return-policy sample' : 'Returns & password resets';
   $('#generation-step-label').textContent=state.company === 'harbor' ? 'Load sample' : 'Fresh answer';
   $('#question').placeholder=profile.question;
@@ -98,10 +103,10 @@ function renderCompany() {
   const suggestions=$('#question-suggestions');
   if (suggestions.dataset.company !== state.company) {
     suggestions.dataset.company=state.company;
-    suggestions.replaceChildren(element('p','NEED A STARTING POINT?'));
+    suggestions.replaceChildren(element('p','SAMPLE REQUESTS'));
     profile.questions.forEach((question,index) => {
       const button=element('button'); button.type='button'; button.dataset.question=question;
-      button.append(element('span',String(index+1).padStart(2,'0')),document.createTextNode(question),icon('arrow'));
+      button.append(document.createTextNode(question),icon('arrow'));
       suggestions.append(button);
     });
   }
@@ -183,8 +188,8 @@ function updateMode() {
   $('#mode-pill').replaceChildren(element('i'),document.createTextNode(label));
   $('#mode-pill').className = `mode-pill ${preview ? '' : state.ready ? 'live' : 'unavailable'}`;
   $('#profile-status').textContent = label;
-  $('#connect-top').replaceChildren(document.createTextNode(publicDemo ? 'Open chatbot' : state.publicConfig?.enabled ? 'Use live demo' : preview ? 'Try offline preview' : 'Open chatbot'),icon('arrow'));
-  $('#submit-label').textContent = preview ? 'Try question' : state.ready ? 'Ask question' : 'Demo unavailable';
+  $('#connect-top').replaceChildren(document.createTextNode(publicDemo ? 'Run request' : state.publicConfig?.enabled ? 'Use live demo' : preview ? 'Try offline preview' : 'Run request'),icon('arrow'));
+  $('#submit-label').textContent = preview ? 'Run example' : state.ready ? 'Send request' : 'Demo unavailable';
   $('#submit').disabled = state.busy || (!preview && !state.ready);
   $('#settings').hidden = Boolean(state.publicConfig?.enabled);
   $('.profile strong').textContent = state.publicConfig?.enabled ? 'Public access · No key needed' : 'Workspace access';
@@ -199,6 +204,8 @@ function updateMode() {
   if (sample) strong.textContent='Harbor Outfitters public sample workspace. ';
   $('#notice-text').append(strong,document.createTextNode(hosting + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
   $('#notice-action').textContent = preview ? state.publicConfig?.enabled ? 'Use live demo ↗' : 'About this demo ↗' : 'Use offline preview ↗';
+  $('#overview-semantic').textContent=preview ? 'Illustrative preview only' : state.semanticEnabled ? 'Enabled · reviewed gate' : 'Disabled in this environment';
+  $('#overview-provider').textContent=preview ? 'Offline example · no API' : sample ? 'Approved sample · no API' : state.mode === 'demo' ? 'Demo provider · no API' : provider;
   $('#metric-hits-note').textContent = preview ? 'Illustrative exact + semantic examples' : publicDemo ? 'Answers returned from PostgreSQL cache' : state.semanticEnabled ? 'Exact + semantic responses' : 'Exact-match responses';
   $('#metric-latency-note').textContent = 'Cache / AI requests only';
   $('[data-step="generate"] i').textContent = publicDemo ? '2' : '3';
@@ -210,18 +217,18 @@ function usePreview() {
   $('#key').value = ''; $('#connection').textContent = 'Not connected'; $('#connection').classList.remove('error');
   resetSession(true); updateMode(); $('#connect-dialog').close(); toast('Offline preview is ready. This starts a fresh session.');
 }
-function usePublic() {
+function usePublic(openPlayground=true) {
   if (state.busy || !state.publicConfig?.enabled) return;
   const config = state.publicConfig;
   state.source='public'; state.key=''; state.ready=config.configured;
   state.company='northstar';
   state.mode=config.mode; state.provider=config.provider; state.semanticEnabled=false;
-  $('#key').value=''; resetSession(true); updateMode(); setView('playground');
+  $('#key').value=''; resetSession(true); updateMode(); if (openPlayground) setView('playground');
 }
 async function initializePublicDemo() {
   try {
     const config = await request('/demo/config','');
-    if (config.enabled) { state.publicConfig=config; usePublic(); }
+    if (config.enabled) { state.publicConfig=config; usePublic(false); }
   } catch { /* Offline preview stays available when the service cannot be reached. */ }
 }
 $('#use-preview').addEventListener('click',usePreview);
@@ -255,7 +262,7 @@ function emptyState() {
   const center = element('span',undefined,'center-bolt'); center.append(icon('bolt')); illustration.append(center);
   illustration.append(element('span','✓','satellite satellite-one'),element('span','↗','satellite satellite-two'));
   const tags = element('div',undefined,'empty-tags'); ['Exact match','Semantic match','Fresh answer'].forEach(text => tags.append(element('span',text)));
-  wrapper.append(illustration,element('h3','Your next answer starts here.'),element('p',"Ask a question or choose an example. We'll show the answer and how it was found."),tags); return wrapper;
+  wrapper.append(illustration,element('h3','No request selected'),element('p',"Run a sample request to inspect the result, source and cache decision."),tags); return wrapper;
 }
 function updatePath(response) {
   const selected = responseStep(response);
@@ -352,9 +359,9 @@ function renderStats() {
   $('#reported-tokens').textContent = usage.reportedTokens === null ? 'Provider usage is unavailable; it is not recorded as zero.' : `${usage.reportedTokens.toLocaleString()} tokens reported for successful replies.${tokensPartial ? ' Some usage is unavailable; this is a subtotal.' : ''}${usage.failedRequests ? ' Usage for failures after a possible provider call is unknown.' : ''} Requests confirmed blocked before AI use zero provider tokens.`;
 }
 function activityTable(records) {
-  if (!records.length) return element('div','No requests yet. Ask your first question in the playground.','activity-empty');
+  if (!records.length) return element('div','No requests yet. Run a sample in the request playground.','activity-empty');
   const wrap = element('div',undefined,'table-wrap'); const table = element('table',undefined,'activity-table');
-  const head = element('thead'); const header = element('tr'); ['QUESTION','RESULT','AI CALLS','TOKENS USED','RESPONSE','TIME'].forEach(label => header.append(element('th',label))); head.append(header);
+  const head = element('thead'); const header = element('tr'); ['PROMPT','RESULT','AI CALLS','TOKENS USED','LATENCY','TIME'].forEach(label => header.append(element('th',label))); head.append(header);
   const body = element('tbody');
   records.forEach(record => {
     const row = element('tr'); const questionCell = element('td'); const button = element('button',record.question,'activity-question');
@@ -371,6 +378,8 @@ function activityTable(records) {
 function renderActivity() {
   $('#recent-activity').replaceChildren(activityTable(state.records.slice(0,4)));
   $('#all-activity').replaceChildren(activityTable(state.records));
+  $('#overview-activity').replaceChildren(activityTable(state.records.slice(0,5)));
+  renderOverview();
 }
 function renderBreakdown() {
   const root = $('#breakdown'); root.replaceChildren();
@@ -387,6 +396,42 @@ function renderBreakdown() {
     root.append(section);
   }
 }
+function chartRow(label,value,maximum,kind='') {
+  const row=element('div',undefined,'chart-row '+kind);
+  const legend=element('div',undefined,'chart-row-label');
+  legend.append(element('span',label),element('strong',value.toLocaleString()));
+  const bar=element('progress'); bar.max=Math.max(maximum,1); bar.value=value;
+  bar.setAttribute('aria-label',label+': '+value);
+  row.append(legend,bar); return row;
+}
+function renderOverview() {
+  const rows=state.records.filter(r=>r.source!=='preview' && r.response);
+  const outcomes=$('#overview-outcomes'); outcomes.replaceChildren();
+  $('#overview-total').textContent=rows.length+' requests';
+  if (!rows.length) outcomes.append(element('p','No measured backend responses yet. Run a live sample request to populate this chart.','chart-empty'));
+  else for (const [key,label] of Object.entries(state.company === 'harbor' ? {...names,miss:'Sample loaded'} : names)) {
+    outcomes.append(chartRow(label,rows.filter(r=>r.response.cache_status===key).length,rows.length,key==='exact_hit'?'positive':''));
+  }
+  const timing=rows.filter(r=>r.response.response_origin!=='policy' && Number.isFinite(r.response.elapsed_ms)).slice(0,12).reverse();
+  const latency=$('#overview-latencies'); latency.replaceChildren();
+  if(!timing.length) latency.append(element('p','No measured latency yet. Offline examples do not have server timing.','chart-empty'));
+  else {
+    const max=Math.max(...timing.map(r=>r.response.elapsed_ms),1);
+    timing.forEach((r,i)=>latency.append(chartRow((i+1)+' · '+responseLabel(r.response)+' (ms)',Math.round(r.response.elapsed_ms),Math.ceil(max),r.response.cache_status==='exact_hit'?'positive':'')));
+  }
+}
+function renderEvaluation() {
+  const threshold=$('#eval-threshold').value;
+  const root=$('#eval-chart'); root.replaceChildren();
+  const data=BENCHMARK[threshold];
+  for(const [mode,title] of [['reviewed_policy','Reviewed-policy gate'],['similarity_only','Similarity only']]) {
+    const row=data[mode], group=element('div',undefined,'evaluation-group');
+    group.append(element('h3',title),chartRow('Correct cache hits',row.correct_hits,row.cases,'positive'),chartRow('Incorrect cache hits',row.incorrect_hits,row.cases,'negative'),element('p',row.cases+' non-exact query cases','muted'));
+    root.append(group);
+  }
+}
+$('#eval-threshold').addEventListener('change',renderEvaluation);
+renderEvaluation();
 function refreshSession() { renderStats(); renderActivity(); renderBreakdown(); }
 $('#clear-history').addEventListener('click',() => {
   if (state.busy) { toast('Wait for the current question to finish.'); return; }
