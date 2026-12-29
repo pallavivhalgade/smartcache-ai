@@ -14,8 +14,8 @@ def canonical_question(question: str) -> str:
 
 
 def normalize_answer_typography(answer: str) -> str:
-    """Treat a nonbreaking hyphen as its printable hyphen, nothing else."""
-    return answer.replace("\u2011", "-")
+    """Normalize only equivalent nonbreaking typography; no text or numbers."""
+    return answer.translate(str.maketrans({"\u2011": "-", "\u202f": " ", "\u00a0": " "}))
 
 
 def public_clarification(question: str) -> str | None:
