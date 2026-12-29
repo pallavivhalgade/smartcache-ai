@@ -19,6 +19,7 @@ from app.faq_policy import canonical_question, public_clarification
 from app.llm import LLMError
 from app.models import CacheEntry, PublicDemoBucket
 from app.operations import runtime_engine, record
+from app.public_embeddings import public_semantic_enabled
 from app.schemas import AnswerResponse, PublicQuestionRequest, QuestionRequest, CompanyComparisonRequest, PublicCompanyQuestionRequest
 
 router = APIRouter(prefix="/demo", tags=["Public portfolio demo"])
@@ -54,13 +55,26 @@ def configuration():
 @router.get("/config")
 def demo_config():
     try:
-        settings, provider, _ = configuration()
+        settings, provider, tenant = configuration()
+        # Fail closed to the browser preview if the hosted demo database cannot be verified.
+        if provider.app_mode == 'demo' and load_deployment_settings().cloud:
+            engine = None
+            try:
+                from app.tenant_isolation import inspect_isolation
+                engine = runtime_engine()
+                inspect_isolation(engine, tenant)
+            except (SQLAlchemyError, ValidationError):
+                return {"enabled": True, "configured": False, "detail": "Hosted database verification is unavailable.", "semantic_enabled": False}
+            finally:
+                if engine is not None:
+                    engine.dispose()
         try:
             company_samples_enabled = load_company_comparison_settings().enabled
         except ValidationError:
             company_samples_enabled = False
         return {"enabled": True, "configured": True, "mode": provider.app_mode,
-                "provider": provider.generation_provider, "semantic_enabled": False,
+                "provider": provider.generation_provider, "semantic_enabled": public_semantic_enabled(),
+                "semantic_scope": "Reviewed public questions; pinned precomputed MiniLM vectors" if public_semantic_enabled() else None,
                 "generation_limit_per_day": settings.generations_per_day,
                 "generation_limit_per_minute": settings.generations_per_minute,
                 "hosting": "cloud" if load_deployment_settings().cloud else "local",

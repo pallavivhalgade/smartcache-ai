@@ -17,6 +17,7 @@ from app.exact_cache import create_cache_store, prepare_scope, still_current
 from app.faq_policy import normalize_answer_typography
 from app.embeddings import embedding_is_current
 from app.semantic_cache import SemanticAttempt, try_semantic
+from app.public_embeddings import public_semantic_enabled
 from app.llm import LLMError, create_provider
 from app.schemas import AnswerResponse, ErrorResponse, HealthResponse, QuestionRequest
 from app.security import authorize, BodyLimitMiddleware
@@ -142,8 +143,8 @@ async def answer_question(request: QuestionRequest, *, public_request=False, bef
                 # Trusted server tenant/FAQ remain known; never serve stale data.
                 scope = None
                 reason = "database_unavailable"
-        if scope is not None and not public_request:
-            semantic = await try_semantic(scope)
+        if scope is not None and (not public_request or public_semantic_enabled()):
+            semantic = await try_semantic(scope, public=True) if public_request else await try_semantic(scope)
             if semantic.answer is not None and scope.admits(semantic.answer) and still_current(scope):
                 return AnswerResponse(
                     answer=semantic.answer, model=scope.model, request_id=str(uuid4()),

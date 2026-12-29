@@ -133,13 +133,17 @@ class SemanticAttempt:
     database_failed: bool = False
 
 
-async def try_semantic(scope: CacheScope) -> SemanticAttempt:
+async def try_semantic(scope: CacheScope, *, public=False) -> SemanticAttempt:
     try:
         settings = load_semantic_settings()
         if not settings.enabled:
             return SemanticAttempt(reason="disabled")
-        provider = create_embedding_provider()
-        embedding = await provider.embed(scope.question)
+        if public:
+            from app.public_embeddings import public_embedding
+            embedding = public_embedding(scope.question)
+        else:
+            provider = create_embedding_provider()
+            embedding = await provider.embed(scope.question)
         if not embedding_is_current(embedding):
             return SemanticAttempt(reason="embedding_configuration_changed")
         answer = await asyncio.to_thread(

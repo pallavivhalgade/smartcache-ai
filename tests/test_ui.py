@@ -45,11 +45,15 @@ def test_preview_es_module_is_served_with_browser_compatible_mime_type():
         assert response.headers["cache-control"] == "no-store"
 
 
-def test_customer_page_uses_support_language_without_announcing_internal_faq():
+def test_dashboard_has_infrastructure_positioning_and_no_internal_faq_label():
     with TestClient(app) as client:
         page = client.get("/").text
         assert "faq" not in page.casefold()
-        assert "Demo support workspace" in page
+        assert "Public demo tenant" in page
+        assert "Cache overview" in page
+        assert 'id="view-evaluation"' in page
+        assert 'id="overview-latencies"' in page
+        assert 'href="/docs"' in page
 
 
 def test_isolation_view_has_a_live_check_and_states_its_single_workspace_scope():
@@ -90,3 +94,27 @@ def test_main_chat_has_both_company_choices_and_a_browser_compatible_workspace_m
         assert page.index('id="company-switcher"') < page.index('<section class="metrics"')
         module=client.get("/static/workspaces.mjs")
         assert module.status_code==200 and "javascript" in module.headers["content-type"]
+
+
+def test_evaluation_lab_matches_recorded_diagnostic():
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    report = json.loads((root / "evaluation/minilm_diagnostic_summary.json").read_text())
+    expected = {}
+    for item in report["summary"]:
+        row = expected.setdefault(str(item["threshold"]), {}).setdefault(
+            item["mode"], {"cases": 0, "correct_hits": 0, "incorrect_hits": 0})
+        for key in row:
+            row[key] += item[key]
+    with TestClient(app) as client:
+        module = client.get("/static/benchmark.mjs")
+        assert module.status_code == 200
+        assert "javascript" in module.headers["content-type"]
+        data = json.loads(module.text.split("export const BENCHMARK = ", 1)[1].rstrip().removesuffix(";"))
+        assert data == expected
+        page = client.get("/").text
+        for threshold in data:
+            assert f'value="{threshold}"' in page
+        assert 'id="view-overview" class="view"' in page
+        assert 'id="view-playground" class="view" hidden' in page

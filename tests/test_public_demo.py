@@ -88,7 +88,7 @@ def test_fresh_reply_without_provider_usage_still_reports_one_call_without_inven
 
 def test_observed_groq_nonbreaking_hyphen_is_validated_stored_and_reused(public):
     # Replay the typography observed in the approved live diagnostic; no API call.
-    public.fake.generate_answer.return_value = public.scope.approved_answer.replace("Final-sale", "Final\u2011sale")
+    public.fake.generate_answer.return_value = public.scope.approved_answer.replace("Final-sale", "Final\u2011sale").replace("Open Orders", "Open\u202fOrders")
     first = public.client.post("/demo/ask", json={"question":QUESTION})
     second = public.client.post("/demo/ask", json={"question":QUESTION})
     assert first.status_code == second.status_code == 200
@@ -308,3 +308,32 @@ def test_company_comparison_is_disabled_by_default(public):
     response=public.client.post("/demo/isolation/compare",json={})
     assert response.status_code==404
     public.fake.generate_answer.assert_not_awaited()
+
+
+def test_hosted_demo_config_fails_closed_when_database_unavailable(monkeypatch):
+    for name, value in {"APP_MODE":"demo", "PUBLIC_DEMO_ENABLED":"true",
+                        "SMARTCACHE_CLOUD_DEPLOYMENT":"true", "DB_HOST":"database.example.invalid",
+                        "DB_PASSWORD":"fictional-private-password", "DB_ALLOW_REMOTE":"true",
+                        "DB_SSLMODE":"verify-full", "CACHE_TENANT_ID":str(uuid4())}.items():
+        monkeypatch.setenv(name, value)
+    engine = Mock(side_effect=SQLAlchemyError("private-database-details"))
+    monkeypatch.setattr("app.public_demo.runtime_engine", engine)
+    with TestClient(app) as client:
+        response = client.get("/demo/config")
+    assert response.status_code == 200
+    assert response.json()["enabled"] is True and response.json()["configured"] is False
+    assert "private-database-details" not in response.text
+    engine.assert_called_once()
+
+def test_public_reviewed_minilm_vectors_use_real_pgvector(public, monkeypatch):
+    from app.semantic_cache import SemanticCache
+    for name, value in {"PUBLIC_SEMANTIC_ENABLED":"true", "SEMANTIC_CACHE_ENABLED":"true",
+                        "SEMANTIC_EMBEDDING_PROVIDER":"local_minilm", "SEMANTIC_SIMILARITY_THRESHOLD":".70"}.items():
+        monkeypatch.setenv(name,value)
+    monkeypatch.setattr("app.semantic_cache.create_semantic_store", lambda: SemanticCache(lambda: public.engine))
+    first = public.client.post("/demo/ask", json={"question":QUESTION})
+    assert first.status_code == 200 and first.json()["cache_status"] == "miss"
+    second = public.client.post("/demo/ask", json={"question":"What is the process for returning shoes I have not worn?"})
+    assert second.status_code == 200 and second.json()["cache_status"] == "semantic_hit"
+    assert second.json()["answer"] == first.json()["answer"]
+    public.fake.generate_answer.assert_awaited_once()

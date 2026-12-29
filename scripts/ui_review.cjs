@@ -50,7 +50,7 @@ async function capture(name) {
   page=await context.newPage();
   page.on('pageerror',error=>report.browserErrors.push(error.message));
   if(localAssets) {
-    const files={'/':'index.html','/static/app.js':'app.js','/static/preview.mjs':'preview.mjs','/static/workspaces.mjs':'workspaces.mjs','/static/style.css':'style.css'};
+    const files={'/':'index.html','/static/app.js':'app.js','/static/preview.mjs':'preview.mjs','/static/workspaces.mjs':'workspaces.mjs','/static/benchmark.mjs':'benchmark.mjs','/static/style.css':'style.css'};
     await page.route('**/*',async route=>{
       const file=files[new URL(route.request().url()).pathname];
       if(file) await route.fulfill({response:await route.fetch(),body:fs.readFileSync(path.resolve('app/web',file))});
@@ -72,6 +72,9 @@ async function capture(name) {
     assert.equal(await page.locator('#connect-dialog').isVisible(),false);
     assert.equal(await page.locator('[data-company="harbor"]').isEnabled(),true);
   });
+  await nav('overview'); await layout('desktop-overview'); await audit('desktop-overview');
+  await nav('evaluation'); await layout('desktop-evaluation'); await audit('desktop-evaluation');
+  await nav('playground');
   await layout('desktop-playground'); await audit('desktop-playground');
   await capture('desktop');
   await check('Required question blocks empty submission',async()=>{
@@ -193,7 +196,7 @@ async function capture(name) {
   await page.waitForFunction(()=>document.querySelector('#toast').hidden);
   for(const width of [1280,768,390,320]){
     await page.setViewportSize({width,height:900});
-    for(const view of ['playground','activity','analytics','guide','isolation']){
+    for(const view of ['overview','playground','activity','analytics','evaluation','guide','isolation']){
       await nav(view); await layout(`${width}-${view}`);
     }
     await nav('playground');
