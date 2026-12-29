@@ -4,27 +4,26 @@
 
 **Multi-tenant LLM caching and observability platform with a bounded public demo.**
 
-[Live demo](https://smartcache-ai-five.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
+[Current hosted workspace](https://smartcache-ai.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
 
 The observability workspace reports request outcomes, latency, model usage and the recorded semantic evaluation. The bounded fictional support workload demonstrates cache safety. SmartCache AI checks for a safe, reusable answer before asking an LLM to generate
 another one. Its dashboard shows the answer source, response time, provider tokens
 used, and estimated tokens saved. The public demo needs no signup or visitor API key.
 
-The backend runs on **Vercel**, the database on **Neon PostgreSQL**, and live Northstar
-answers use **Groq**. The deployed website does not depend on a local laptop or server.
-Free-tier limits, cold starts and external outages can still affect availability.
+The current redesigned workspace runs on **Vercel** under the connected Hobby account. It opens in a clearly labeled offline-preview mode while the public Groq and database configuration is incomplete. No provider or database calls occur in this mode. The backend architecture supports **Neon PostgreSQL** and **Groq** with verified runtime credentials. A previous deployment at [smartcache-ai-five.vercel.app](https://smartcache-ai-five.vercel.app/) demonstrated the live database/cache path; it is not managed by the current account. Free-tier limits, cold starts and external outages can affect availability.
 
 ## Try the demo
 
-1. Open the [live website](https://smartcache-ai-five.vercel.app/).
+1. Open the [current hosted workspace](https://smartcache-ai.vercel.app/).
 2. Open **Request playground**, select **Northstar Gear** and ask: **How do I return unworn shoes?**
-3. Repeat the question. A compatible, unexpired saved answer can show **Exact match**.
+3. Repeat the question. The offline example shows **Exact match**; it is not a real database cache hit.
 4. Ask **Can I return shoes worn outside?** A changed condition needs a different answer.
-5. Select **Harbor Outfitters** to view its separate 14-day public return-policy sample.
-6. Open **Tenant isolation > Run company comparison** to compare Northstar's 30-day
-   policy with Harbor's 14-day policy and verify their database boundaries.
+5. Open **Evaluation lab** and vary the cosine threshold to explore the recorded MiniLM benchmark.
+6. Open **Request logs** or **Analytics** to inspect the labeled preview requests.
 
-Existing answers may already be cached by other visitors. Public generation is
+The live public-company comparison, hosted generation, and PostgreSQL request metrics require verified backend configuration and are not available in the current offline-preview deployment.
+
+When live public access is configured, answers may already be cached by other visitors. Public generation is
 limited to **2 fresh attempts per minute and 10 per UTC day**, shared across visitors.
 Cache hits do not use the fresh-generation allowance, but still use request allowance.
 The labeled offline preview is available without AI requests.
@@ -40,7 +39,7 @@ The labeled offline preview is available without AI requests.
 | Harbor Outfitters | Approved public policy sample and its own cache; no AI generation |
 | Tenant isolation | Separate restricted database logins, immutable company bindings and forced row-level security |
 | Usage reporting | Provider-reported tokens separated from estimated cache savings |
-| Public access | Keyless, bounded fictional support demo |
+| Public access | Current hosted workspace: keyless offline examples; live public mode requires configuration |
 | Operator access | Separate bearer credential for protected API routes |
 | Private customer onboarding | Not implemented; company buttons select public demo companies |
 
