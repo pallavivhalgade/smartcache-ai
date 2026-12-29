@@ -41,7 +41,7 @@ export function summarize(records) {
 
 export function responseLabel(response) {
   if (response?.response_origin === 'sample') return response.cache_status === 'exact_hit' ? 'Exact match' : 'Sample loaded';
-  if (response?.response_origin === 'policy') return response.cache_reason === 'clarification_needed' ? 'Needs clarification' : 'Support guidance';
+  if (response?.response_origin === 'policy') return response.cache_reason === 'grounded_public_policy' ? 'Company policy answer' : response.cache_reason === 'clarification_needed' ? 'Needs clarification' : 'Support guidance';
   return {exact_hit:'Exact match',semantic_hit:'Semantic match',miss:'Fresh answer',bypass:'Not cached'}[response?.cache_status] || 'Answered';
 }
 

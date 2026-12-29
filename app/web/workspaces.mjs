@@ -1,8 +1,8 @@
 // These identifiers select intentionally public demos, never private customers.
 export const WORKSPACES = {
   northstar:{name:'Northstar Gear',initial:'N',question:'How do I return unworn shoes?',
-    questions:['How do I return unworn shoes?','What is the process for returning shoes I have not worn?','Can I return shoes worn outside?','How do I reset my password?']},
-  harbor:{name:'Harbor Outfitters',initial:'H',question:'What is your return policy?',questions:['What is your return policy?','How do I return unworn shoes?']},
+    questions:['How do I return unworn shoes?','What is the process for returning shoes I have not worn?','Can I return shoes worn outside?','Can I return shoes after 30 days?','How do I reset my password?']},
+  harbor:{name:'Harbor Outfitters',initial:'H',question:'What is your return policy?',questions:['What is your return policy?','How do I return unworn shoes?','Can I return shoes after 14 days?']},
 };
 
 export function workspaceProfile(company) {

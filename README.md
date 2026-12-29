@@ -44,6 +44,10 @@ The labeled offline preview is available without AI requests.
 | Operator access | Separate bearer credential for protected API routes |
 | Private customer onboarding | Not implemented; company buttons select public demo companies |
 
+### Natural-language return-policy questions
+
+Both public companies answer supported return-window and eligibility variations from their own approved public policy. For example, “Can I return shoes after 14 days?” receives a negative answer for Harbor (14-day window) and a conditional answer for Northstar (30-day window). Questions with unrecognized conditions or private order information receive safe guidance instead. These deterministic policy replies use no generation, cache lookup or provider tokens and are labeled separately from exact and semantic cache hits. The original reviewed prompts still exercise the real cache and Groq path. This is bounded policy interpretation, not arbitrary open-ended question answering.
+
 ## Architecture
 
 ```mermaid

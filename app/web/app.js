@@ -297,13 +297,13 @@ function renderAnswer(record) {
   const badges = element('div');
   badges.append(element('span',responseLabel(data),`result-tag ${classes[data.cache_status] || ''}`));
   if (record.source === 'preview') badges.append(element('span','Preview example','preview-label'));
-  else if (data.response_origin === 'policy') badges.append(element('span','Support guidance · No AI call','preview-label'));
+  else if (data.response_origin === 'policy') badges.append(element('span',data.cache_reason === 'grounded_public_policy' ? 'Approved company policy · No AI call' : 'Support guidance · No AI call','preview-label'));
   else if (data.response_origin === 'cache') badges.append(element('span','From PostgreSQL cache','preview-label'));
   else if (data.response_origin === 'llm') badges.append(element('span','From Groq AI','preview-label'));
   else if (data.response_origin === 'sample') badges.append(element('span',`${workspaceProfile(record.company).name} public sample · No AI call`,'preview-label'));
   else if (data.model === 'offline-demo') badges.append(element('span','Connected demo provider','preview-label'));
   result.append(badges,element('p',data.answer,'answer-text'));
-  if (data.response_origin === 'policy' && state.publicConfig?.questions) {
+  if (data.response_origin === 'policy' && data.cache_reason !== 'grounded_public_policy' && state.publicConfig?.questions) {
     const options = element('div',undefined,'faq-options');
     options.append(element('p','You can continue with one of these questions:'));
     for (const question of workspaceProfile(state.company).questions) {
@@ -322,7 +322,7 @@ function renderAnswer(record) {
     miss:'A new answer was prepared because no safe reusable answer was found.',
     bypass:'This question was kept out of the shared answer cache.',
   };
-  result.append(element('p',data.response_origin === 'sample' ? 'This approved public sample uses only the selected company\'s database login and cache records. No AI call or AI-token savings are claimed.' : data.response_origin === 'policy' ? 'Local support guidance. No AI call, cache lookup, or API allowance used.' : (record.source === 'preview' ? 'Illustrative example only. ' : '') + (explanations[data.cache_status] || '') + (record.source === 'preview' ? ' No server cache, embeddings or AI calls were used.' : ''),'answer-explainer'));
+  result.append(element('p',data.response_origin === 'sample' ? 'This approved public sample uses only the selected company\'s database login and cache records. No AI call or AI-token savings are claimed.' : data.response_origin === 'policy' ? (data.cache_reason === 'grounded_public_policy' ? 'Answer derived from the selected company’s approved return policy. No AI call or cache lookup.' : 'Local support guidance. No AI call, cache lookup, or API allowance used.') : (record.source === 'preview' ? 'Illustrative example only. ' : '') + (explanations[data.cache_status] || '') + (record.source === 'preview' ? ' No server cache, embeddings or AI calls were used.' : ''),'answer-explainer'));
   const details = element('details',undefined,'answer-details'); details.append(element('summary','View request details'));
   const list = element('dl',undefined,'detail-grid');
   const pairs = [

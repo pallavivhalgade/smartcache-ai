@@ -61,6 +61,7 @@ test('policy replies show clarification or guidance without a generation path or
   assert.equal(responseLabel(clarification),'Needs clarification');
   assert.equal(responseStep(clarification),null);
   assert.equal(responseLabel({...clarification,cache_reason:'public_faq_only'}),'Support guidance');
+  assert.equal(responseLabel({...clarification,cache_reason:'grounded_public_policy'}),'Company policy answer');
   assert.equal(summarizeSavings([{source:'public',response:clarification}]).callsSaved,0);
   assert.equal(responseStep({cache_status:'exact_hit',response_origin:'cache'}),'exact');
   assert.equal(responseStep({cache_status:'miss',response_origin:'llm'}),'generate');

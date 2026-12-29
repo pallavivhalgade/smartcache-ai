@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import load_cache_settings, load_public_demo_settings, load_settings, load_database_settings, load_deployment_settings, load_company_comparison_settings
 from app.database import session_scope
 from app.exact_cache import PUBLIC_QUESTIONS, prepare_scope
-from app.faq_policy import canonical_question, public_clarification
+from app.faq_policy import canonical_question, public_clarification, return_policy_answer
 from app.llm import LLMError
 from app.models import CacheEntry, PublicDemoBucket
 from app.operations import runtime_engine, record
@@ -29,6 +29,14 @@ def not_started_headers(code):
     """Only attach when the provider call has provably not started."""
     return {"X-SmartCache-Usage-Status":"not_started","X-SmartCache-LLM-Calls":"0",
             "X-SmartCache-Error-Code":code}
+
+
+def public_policy_response(answer, started, *, reason="grounded_public_policy"):
+    """A local policy response is neither a cache hit nor a generation."""
+    return AnswerResponse(answer=answer, model="public-return-policy", request_id=str(uuid4()),
+        elapsed_ms=round((perf_counter()-started)*1000, 3), cache_status="bypass",
+        cache_reason=reason, response_origin="policy", llm_calls=0,
+        llm_calls_saved=0, estimated_tokens_saved=0)
 
 
 def configuration():
@@ -148,11 +156,16 @@ async def public_company_ask(request: PublicCompanyQuestionRequest):
         if not comparison.enabled:
             raise HTTPException(404, "Public company samples are not enabled.")
         from app.company_comparison import QUESTION, SAMPLES, load_company_sample
+        sample = SAMPLES[0 if request.company == "northstar" else 1]
         if request.question not in (QUESTION, "How do I return unworn shoes?"):
-            return AnswerResponse(answer='I can help with this company\'s return-policy sample. Please ask "What is your return policy?"',
-                model="public-sample-guidance",request_id=str(uuid4()),elapsed_ms=round((perf_counter()-started)*1000,3),
-                cache_status="bypass",cache_reason="public_sample_topics_only",response_origin="policy",
-                llm_calls=0,llm_calls_saved=0,estimated_tokens_saved=0)
+            clarification = public_clarification(request.question)
+            answer = return_policy_answer(request.question, days=sample["days"])
+            if answer:
+                return public_policy_response(answer, started)
+            return public_policy_response(clarification or
+                "I can explain this company's return window, unworn-shoe eligibility and final-sale exclusions. "
+                "Please ask a general policy question without personal order details.", started,
+                reason="clarification_needed" if clarification else "public_sample_topics_only")
         database = load_database_settings()
         if comparison.tenant_id == primary_tenant or comparison.user == database.user:
             raise HTTPException(503, "Separate company access is being configured.")
@@ -235,6 +248,10 @@ async def demo_ask(request: PublicQuestionRequest):
         raise
     # Whole-question recognition only. Unsupported/personal text is not sent out.
     if canonical_question(request.question) not in PUBLIC_QUESTIONS:
+        from app.company_comparison import SAMPLES
+        answer = return_policy_answer(request.question, days=SAMPLES[0]["days"])
+        if answer:
+            return public_policy_response(answer, started)
         clarification = public_clarification(request.question)
         return AnswerResponse(
             answer=clarification or "I can help with shoe returns and password resets. What would you like help with? Please do not share passwords or personal account details.",
