@@ -88,7 +88,7 @@ def test_fresh_reply_without_provider_usage_still_reports_one_call_without_inven
 
 def test_observed_groq_nonbreaking_hyphen_is_validated_stored_and_reused(public):
     # Replay the typography observed in the approved live diagnostic; no API call.
-    public.fake.generate_answer.return_value = public.scope.approved_answer.replace("Final-sale", "Final\u2011sale")
+    public.fake.generate_answer.return_value = public.scope.approved_answer.replace("Final-sale", "Final\u2011sale").replace("Open Orders", "Open\u202fOrders")
     first = public.client.post("/demo/ask", json={"question":QUESTION})
     second = public.client.post("/demo/ask", json={"question":QUESTION})
     assert first.status_code == second.status_code == 200
