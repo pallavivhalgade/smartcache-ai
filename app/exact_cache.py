@@ -22,7 +22,7 @@ PUBLIC_QUESTIONS = frozenset({
     "Can I return shoes worn outside?",
     "How do I reset my password?",
 })
-POLICY_VERSION = "exact-public-faq-v1"
+POLICY_VERSION = "exact-public-faq-v2"
 
 
 def normalize_question(question: str) -> str:

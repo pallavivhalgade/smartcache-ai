@@ -324,3 +324,16 @@ def test_hosted_demo_config_fails_closed_when_database_unavailable(monkeypatch):
     assert response.json()["enabled"] is True and response.json()["configured"] is False
     assert "private-database-details" not in response.text
     engine.assert_called_once()
+
+def test_public_reviewed_minilm_vectors_use_real_pgvector(public, monkeypatch):
+    from app.semantic_cache import SemanticCache
+    for name, value in {"PUBLIC_SEMANTIC_ENABLED":"true", "SEMANTIC_CACHE_ENABLED":"true",
+                        "SEMANTIC_EMBEDDING_PROVIDER":"local_minilm", "SEMANTIC_SIMILARITY_THRESHOLD":".70"}.items():
+        monkeypatch.setenv(name,value)
+    monkeypatch.setattr("app.semantic_cache.create_semantic_store", lambda: SemanticCache(lambda: public.engine))
+    first = public.client.post("/demo/ask", json={"question":QUESTION})
+    assert first.status_code == 200 and first.json()["cache_status"] == "miss"
+    second = public.client.post("/demo/ask", json={"question":"What is the process for returning shoes I have not worn?"})
+    assert second.status_code == 200 and second.json()["cache_status"] == "semantic_hit"
+    assert second.json()["answer"] == first.json()["answer"]
+    public.fake.generate_answer.assert_awaited_once()

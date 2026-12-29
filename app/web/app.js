@@ -91,7 +91,7 @@ function resetSession(all=false) {
 function renderCompany() {
   const profile=workspaceProfile(state.company);
   $('#workspace-name').textContent=profile.name; $('#workspace-avatar').textContent=profile.initial;
-  $('#company-support-description').textContent=state.company === 'harbor' ? 'Harbor Outfitters · Approved return-policy sample, no AI call.' : 'Northstar · hosted LLM request sample.';
+  $('#company-support-description').textContent=state.company === 'harbor' ? 'Harbor Outfitters · Approved return-policy sample, no AI call.' : state.mode === 'demo' ? 'Northstar · Hosted cache and deterministic sample answers.' : 'Northstar · hosted LLM request sample.';
   $('#company-topic').textContent=state.company === 'harbor' ? 'Public return-policy sample' : 'Returns & password resets';
   $('#generation-step-label').textContent=state.company === 'harbor' ? 'Load sample' : 'Fresh answer';
   $('#question').placeholder=profile.question;
@@ -194,22 +194,22 @@ function updateMode() {
   $('#settings').hidden = Boolean(state.publicConfig?.enabled);
   $('.profile strong').textContent = state.publicConfig?.enabled ? 'Public access · No key needed' : 'Workspace access';
   document.body.dataset.publicDemo = String(publicDemo);
-  $('[data-step="semantic"]').hidden = publicDemo;
-  document.querySelectorAll('.request-path b')[1].hidden = publicDemo;
+  $('[data-step="semantic"]').hidden = publicDemo && (!state.semanticEnabled || sample);
+  document.querySelectorAll('.request-path b')[1].hidden = publicDemo && (!state.semanticEnabled || sample);
   $('#notice').classList.toggle('warning',!preview && !state.ready);
   $('#notice-text').replaceChildren();
   const strong = element('strong',preview ? "You're exploring the offline preview. " : !state.ready ? 'The public demo needs setup. ' : publicDemo ? 'Welcome to the public portfolio demo. ' : state.mode === 'demo' ? 'Connected to an offline demo provider. ' : 'Your workspace is connected. ');
   const detail = preview ? 'Try sample support questions. No AI or database requests are made.' : !state.ready ? 'Please use the offline preview while the owner finishes setup.' : publicDemo && state.mode === 'demo' ? 'No key required. Requests use the real backend and database with deterministic sample answers. No AI generation, provider tokens or AI savings are claimed.' : publicDemo ? `No key or signup needed. Ask about returns or password resets and compare cache vs AI responses. Fresh AI answers are limited to ${state.publicConfig.generation_limit_per_minute ?? 2} per minute and ${state.publicConfig.generation_limit_per_day} per day, shared across visitors. Valid cached answers do not use the fresh-AI allowance.` : state.mode === 'demo' ? 'Requests use the real backend and database with deterministic demo answers. No AI quality or savings claims.' : `${provider} answers your questions. ${state.semanticEnabled ? 'Exact and semantic caching are enabled.' : 'Exact caching is enabled; semantic lookup is off.'} Usage follows your provider account plan and limits.`;
   const hosting = publicDemo && state.publicConfig.hosting === 'cloud' ? 'Cloud hosted. No local server needs to stay running. ' : '';
   if (sample) strong.textContent='Harbor Outfitters public sample workspace. ';
-  $('#notice-text').append(strong,document.createTextNode(hosting + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
+  $('#notice-text').append(strong,document.createTextNode(hosting + (publicDemo && state.semanticEnabled && !sample ? 'Semantic retrieval uses precomputed MiniLM vectors for reviewed questions. ' : '') + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
   $('#notice-action').textContent = preview ? state.publicConfig?.enabled ? 'Use live demo ↗' : 'About this demo ↗' : 'Use offline preview ↗';
   $('#request-route').textContent=preview ? 'Offline example' : sample ? 'POST /demo/company/ask' : publicDemo ? 'POST /demo/ask' : 'POST /ask';
-  $('#overview-semantic').textContent=preview ? 'Illustrative preview only' : state.semanticEnabled ? 'Enabled · reviewed gate' : 'Disabled in this environment';
+  $('#overview-semantic').textContent=preview ? 'Illustrative preview only' : state.semanticEnabled && !sample ? (publicDemo ? 'Live pgvector · precomputed MiniLM' : 'Enabled · reviewed gate') : 'Disabled in this environment';
   $('#overview-provider').textContent=preview ? 'Offline example · no API' : sample ? 'Approved sample · no API' : state.mode === 'demo' ? 'Demo provider · no API' : provider;
   $('#metric-hits-note').textContent = preview ? 'Illustrative exact + semantic examples' : publicDemo ? 'Answers returned from PostgreSQL cache' : state.semanticEnabled ? 'Exact + semantic responses' : 'Exact-match responses';
   $('#metric-latency-note').textContent = 'Cache / AI requests only';
-  $('[data-step="generate"] i').textContent = publicDemo ? '2' : '3';
+  $('[data-step="generate"] i').textContent = publicDemo && (!state.semanticEnabled || sample) ? '2' : '3';
 }
 function usePreview() {
   if (state.busy) { toast('Wait for the current question to finish.'); return; }
@@ -223,7 +223,7 @@ function usePublic(openPlayground=true) {
   const config = state.publicConfig;
   state.source='public'; state.key=''; state.ready=config.configured;
   state.company='northstar';
-  state.mode=config.mode; state.provider=config.provider; state.semanticEnabled=false;
+  state.mode=config.mode; state.provider=config.provider; state.semanticEnabled=Boolean(config.semantic_enabled);
   $('#key').value=''; resetSession(true); updateMode(); if (openPlayground) setView('playground');
 }
 async function initializePublicDemo() {
