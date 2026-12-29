@@ -20,15 +20,38 @@ def normalize_answer_typography(answer: str) -> str:
     return answer.translate(str.maketrans({"\u2011": "-", "\u202f": " ", "\u00a0": " "}))
 
 
+def _normalize_question(question: str) -> str:
+    return " ".join(question.casefold().strip().rstrip("?!.").split())
+
+
+# A shared grammar for how/eligibility questions. Whole-question matching keeps
+# extra instructions, private order details and unsupported conditions out.
+_RETURN_VERB = (
+    r"(?:(?:can|could|may) (?:i|we) (?:still )?|"
+    r"how (?:do|can|could|should) (?:i|we) |how to |"
+    r"is it possible to |i (?:want|need|would like) to )(?:return|send back)"
+)
+_SHOES = r"(?:my |the |these |a pair of )?shoes"
+_WORN_CONDITION = r"(?:worn|used|tried on)"
+_AMBIGUOUS_WORN = re.compile(
+    rf"(?:{_RETURN_VERB} (?:my |the |these )?{_WORN_CONDITION} shoes(?: once)?|"
+    rf"{_RETURN_VERB} {_SHOES} (?:i (?:have )?(?:worn|used|tried on)|(?:worn|used|tried on)(?: once| indoors| inside)?)|"
+    r"are (?:worn|used|tried on) shoes (?:returnable|eligible for (?:a )?return)|"
+    r"(?:can|could|may) (?:worn|used|tried on) shoes be returned|"
+    r"i (?:have )?(?:wore|worn|used|tried on) (?:my |the |these )?shoes(?: once| indoors| inside)?[.,]? (?:can|could|may) i (?:still )?return them)"
+)
+
+
 def public_clarification(question: str) -> str | None:
-    """Recognize only complete ambiguous examples, never infer return conditions."""
-    wording = " ".join(question.casefold().strip().rstrip("?").split())
-    if wording in {"can i return used shoes", "can i return worn shoes", "can i return shoes i have worn"}:
+    """Explain the known unworn-only policy without inventing indoor eligibility."""
+    if _AMBIGUOUS_WORN.fullmatch(_normalize_question(question)):
         return (
-            "Have the shoes been worn outside, or are they still unworn? "
-            "That detail will help me explain the right return policy."
+            "The standard return policy covers unworn shoes only. Shoes worn outside are not eligible. "
+            "Have they been worn outside, or are they still unworn? "
+            "If you only tried them on indoors, this sample policy does not specify whether they can be returned."
         )
     return None
+
 
 # Whole-question patterns, not a similarity or keyword-only classifier. These
 # answers are derived solely from public policy facts, never stored as cache hits.
@@ -44,7 +67,11 @@ _GENERAL_RETURN = re.compile(
     r"(?:can|could|may) i return (?:my |the )?(?:unworn|unused) shoes)"
 )
 _WORN_OUTSIDE = re.compile(
-    r"(?:can|could|may) i return (?:my |the )?shoes (?:worn|i wore|i have worn) (?:outside|outdoors)"
+    rf"(?:{_RETURN_VERB} {_SHOES} (?:worn|i wore|i have worn|used) (?:outside|outdoors)|"
+    rf"{_RETURN_VERB} (?:my |the |these )?shoes (?:that )?(?:have been |were )?worn (?:outside|outdoors)|"
+    r"are shoes worn (?:outside|outdoors) (?:returnable|eligible for (?:a )?return)|"
+    r"(?:can|could|may) shoes worn (?:outside|outdoors) be returned|"
+    r"i (?:wore|have worn) (?:my |the |these )?shoes (?:outside|outdoors)[.,]? (?:can|could|may) i (?:still )?return them)"
 )
 _FINAL_SALE = re.compile(
     r"(?:can|could|may) i return (?:my |the )?(?:unworn )?final[- ]sale shoes"
@@ -57,7 +84,7 @@ def return_policy_answer(question: str, *, days: int) -> str | None:
     Only the complete question can match. Unknown conditions, customer IDs,
     instructions, or extra clauses are deliberately not interpreted.
     """
-    wording = " ".join(question.casefold().strip().rstrip("?!.").split())
+    wording = _normalize_question(question)
     policy = (
         f"Unworn standard shoes can be returned within {days} days of delivery. "
         "Final-sale items are excluded."
