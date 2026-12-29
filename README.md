@@ -4,7 +4,7 @@
 
 **Multi-tenant LLM caching and observability platform with a bounded public demo.**
 
-[Live demo](https://smartcache-ai-five.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
+[Live demo](https://smartcache-ai.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
 
 The observability workspace reports request outcomes, latency, model usage and the recorded semantic evaluation. The bounded fictional support workload demonstrates cache safety. SmartCache AI checks for a safe, reusable answer before asking an LLM to generate
 another one. Its dashboard shows the answer source, response time, provider tokens
@@ -16,10 +16,10 @@ Free-tier limits, cold starts and external outages can still affect availability
 
 ## Try the demo
 
-1. Open the [live website](https://smartcache-ai-five.vercel.app/).
+1. Open the [live website](https://smartcache-ai.vercel.app/).
 2. Open **Request playground**, select **Northstar Gear** and ask: **How do I return unworn shoes?**
 3. Repeat the question. A compatible, unexpired saved answer can show **Exact match**.
-4. Ask **Can I return shoes worn outside?** A changed condition needs a different answer.
+4. Ask **What is the process for returning shoes I have not worn?** to test a reviewed semantic match. Then ask **Can I return shoes worn outside?** to verify a changed condition needs a different answer.
 5. Select **Harbor Outfitters** to view its separate 14-day public return-policy sample.
 6. Open **Tenant isolation > Run company comparison** to compare Northstar's 30-day
    policy with Harbor's 14-day policy and verify their database boundaries.
@@ -35,8 +35,8 @@ The labeled offline preview is available without AI requests.
 | --- | --- |
 | Exact caching | Company-scoped PostgreSQL lookup before generation |
 | Cache validity | Expiry, reviewed answer admission and configuration compatibility checks |
-| Semantic caching | Implemented and tested; disabled in the public cloud demo |
-| Northstar Gear | Groq-generated answers and exact caching |
+| Semantic caching | Live pgvector cosine retrieval over seven pinned, precomputed 384-dimensional MiniLM vectors for reviewed public questions |
+| Northstar Gear | Groq-generated answers and exact/guarded semantic caching |
 | Harbor Outfitters | Approved public policy sample and its own cache; no AI generation |
 | Tenant isolation | Separate restricted database logins, immutable company bindings and forced row-level security |
 | Usage reporting | Provider-reported tokens separated from estimated cache savings |
@@ -54,7 +54,7 @@ flowchart TD
     Policy --> Exact[Find a fresh, compatible answer for the selected company]
     Exact --> Database[(Neon PostgreSQL and pgvector)]
     Exact --> Cached[Return cached answer without a new AI call]
-    Exact --> Quota[Cache miss: reserve generation allowance]
+    Exact --> Semantic[Exact miss: reviewed MiniLM vector lookup]\n    Semantic --> Database\n    Semantic --> Cached\n    Semantic --> Quota[Semantic miss: reserve generation allowance]
     Quota --> Groq[Generate a Northstar answer through Groq]
     Groq --> Admission[Check whether the answer is eligible to store]
     Admission --> Database
@@ -69,14 +69,12 @@ company filter. The server controls company bindings; visitors cannot supply a
 private tenant identifier to switch access.
 
 An **exact match** reuses an approved answer for the same effective question and
-compatible company, FAQ, prompt, model, settings and expiry. Reviewed public question
-aliases can be mapped to the same canonical question before lookup.
+compatible company, FAQ, prompt, model, settings and expiry. Different reviewed phrasings retain distinct exact keys; canonical equivalence is checked independently before semantic reuse.
 
 The optional **semantic path** represents text as an embedding, a list of numbers,
 then retrieves the **top three** candidates using cosine similarity. It independently
 checks tenant, meaning, conditions, answer eligibility, freshness and compatibility.
-Similarity alone never authorizes reuse. Live semantic lookup is off in the hosted
-demo to avoid separate embedding-provider calls.
+Similarity alone never authorizes reuse. The hosted demo runs real PostgreSQL vector retrieval for seven reviewed prompts using pinned precomputed MiniLM embeddings, avoiding separate embedding-provider calls.
 
 ## Technology
 
@@ -137,7 +135,7 @@ local launcher or private hosting environment variables.
 | CACHE_TENANT_ID | Server-owned primary company identity |
 | SMARTCACHE_API_KEY | Separate private credential for protected operator endpoints |
 | CACHE_TTL_SECONDS | Cached-answer lifetime |
-| SEMANTIC_CACHE_ENABLED | Explicit semantic-lookup configuration |
+| SEMANTIC_CACHE_ENABLED | Explicit semantic-lookup configuration |\n| PUBLIC_SEMANTIC_ENABLED | Enable bounded hosted semantic retrieval |
 | PUBLIC_DEMO_ENABLED | Enable bounded anonymous public access |
 | ISOLATION_DEMO_ENABLED | Enable the separately configured public company samples |
 
@@ -158,21 +156,20 @@ The full backend suite creates its own randomly named disposable PostgreSQL/pgve
 container and applies migrations. It does not use the development or hosted database,
 and does not substitute SQLite. Real LLM and embedding clients are blocked or mocked.
 
-Verified on **15 December 2026**:
+Latest automated regression, verified **29 December 2026**:
 
 | Check | Actual result |
 | --- | --- |
-| Published application backend suite | 323 passed against isolated PostgreSQL |
+| Published application backend suite | 338 passed, 1 skipped against isolated PostgreSQL |
 | Frontend behavior suite | 24 passed |
-| Deployed browser interaction checks | 40 passed |
-| Accessibility scans | No detected WCAG A/AA violations across nine automated scans |
+| Earlier deployed browser interaction checks (15 Dec 2026) | 40 passed |
+| Earlier accessibility scans (15 Dec 2026) | No detected WCAG A/AA violations across nine automated scans |
 | GitHub Actions | Completed successfully on the published repository |
 
-[View the verified CI run](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/49609008222).
+[View the verified CI run](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/52574322351).
 CI runs backend tests, dependency consistency, JavaScript syntax and frontend behavior
 checks. Browser interaction/accessibility checks were a separate review; they are not
-part of that GitHub workflow. Browser checks used real public sample database routes
-and mocked AI responses, so they did not consume new provider tokens.
+part of that GitHub workflow. Earlier browser checks used real public sample database routes and mocked AI responses. A subsequent 29 December live smoke test exercised real Groq generation and cache reuse.
 
 The separate full local workspace also contains five publishing-tool safety tests;
 those tools are not part of this public application package.
@@ -192,8 +189,7 @@ provider results do not establish real-world LLM quality or billing savings.
 
 An optional CPU-based, pinned MiniLM ONNX encoder supports 384-dimensional
 semantic caching without an OpenAI embedding key. The local demo can run with
-no inference API calls. The hosted public demo remains unchanged; local
-embedding support is not a cloud deployment. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
+no inference API calls. The hosted public demo uses a precomputed vector fixture from this pinned encoder; unrestricted live embedding inference remains local. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
 In a small fictional 42-case non-exact query diagnostic, the reviewed-question
 gate made four correct and zero incorrect semantic hits at 0.70; similarity-only
 made fourteen correct and seven incorrect hits. This is not a production
@@ -221,7 +217,7 @@ vercel.json           Vercel FastAPI deployment configuration
 - The public company selector demonstrates isolation; it is not customer login,
   signup, administration or billing.
 - Semantic matching needs a larger independent real-embedding evaluation before
-  wider production use. It remains disabled in the hosted public demo.
+  wider production use. The hosted public demo currently supports only seven reviewed questions with precomputed vectors.
 - Shared public limits, expiry, cold starts and provider outages affect the experience.
 - Physical-device, Safari/Firefox, screen-reader and sustained-load acceptance remain open.
 - Automated tests and accessibility scans are evidence within their measured scope,
@@ -243,6 +239,8 @@ independent policy gate. Existing cache identities are versioned to avoid
 reusing older entries without vector metadata.
 
 Open Tenant isolation and run the company comparison to check separate restricted
-logins and policies for the two fictional public companies. Real Groq generation
-requires a separately configured free-tier API key; the deterministic provider
-does not claim provider calls or token savings.
+logins and policies for the two fictional public companies. Real Groq generation is configured on the hosted deployment. Local operators can use the deterministic provider without claiming AI calls or token savings.
+
+### Live end-to-end smoke test (29 December 2026)
+
+Three controlled public requests with `openai/gpt-oss-20b`: fresh answer 3,165 ms (488 provider-reported tokens), exact cache hit 1,122 ms (zero new provider tokens), and semantic cache hit 1,840 ms (zero new provider tokens). The dashboard reported two avoided generation calls and approximately 928 estimated tokens saved. These are observations from one three-request test, not a sustained-load benchmark or billing guarantee. Two-company comparison also verified separate cached policies and blocked cross-company reads in both directions.
