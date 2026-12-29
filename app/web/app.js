@@ -183,7 +183,7 @@ function updateMode() {
   const preview = state.source === 'preview';
   const publicDemo = state.source === 'public';
   const sample = publicDemo && state.company === 'harbor';
-  const provider = state.provider === 'groq' ? 'Groq' : state.provider === 'openai' ? 'OpenAI' : 'Configured provider';
+  const provider = state.provider === 'groq' ? 'Groq' : state.provider === 'openai' ? 'OpenAI' : state.mode === 'demo' ? 'Demo provider' : 'Configured provider';
   const label = preview ? 'Offline preview' : !state.ready ? 'Demo unavailable' : publicDemo ? sample ? 'Harbor · Public sample' : `Northstar · ${provider}` : state.mode === 'demo' ? 'Connected · Demo provider' : `Connected · ${provider}`;
   $('#mode-pill').replaceChildren(element('i'),document.createTextNode(label));
   $('#mode-pill').className = `mode-pill ${preview ? '' : state.ready ? 'live' : 'unavailable'}`;
@@ -199,7 +199,7 @@ function updateMode() {
   $('#notice').classList.toggle('warning',!preview && !state.ready);
   $('#notice-text').replaceChildren();
   const strong = element('strong',preview ? "You're exploring the offline preview. " : !state.ready ? 'The public demo needs setup. ' : publicDemo ? 'Welcome to the public portfolio demo. ' : state.mode === 'demo' ? 'Connected to an offline demo provider. ' : 'Your workspace is connected. ');
-  const detail = preview ? 'Try sample support questions. No AI or database requests are made.' : !state.ready ? 'Please use the offline preview while the owner finishes setup.' : publicDemo ? `No key or signup needed. Ask about returns or password resets and compare cache vs AI responses. Fresh AI answers are limited to ${state.publicConfig.generation_limit_per_minute ?? 2} per minute and ${state.publicConfig.generation_limit_per_day} per day, shared across visitors. Valid cached answers do not use the fresh-AI allowance.` : state.mode === 'demo' ? 'Requests use the real backend and database with deterministic demo answers. No AI quality or savings claims.' : `${provider} answers your questions. ${state.semanticEnabled ? 'Exact and semantic caching are enabled.' : 'Exact caching is enabled; semantic lookup is off.'} Usage follows your provider account plan and limits.`;
+  const detail = preview ? 'Try sample support questions. No AI or database requests are made.' : !state.ready ? 'Please use the offline preview while the owner finishes setup.' : publicDemo && state.mode === 'demo' ? 'No key required. Requests use the real backend and database with deterministic sample answers. No AI generation, provider tokens or AI savings are claimed.' : publicDemo ? `No key or signup needed. Ask about returns or password resets and compare cache vs AI responses. Fresh AI answers are limited to ${state.publicConfig.generation_limit_per_minute ?? 2} per minute and ${state.publicConfig.generation_limit_per_day} per day, shared across visitors. Valid cached answers do not use the fresh-AI allowance.` : state.mode === 'demo' ? 'Requests use the real backend and database with deterministic demo answers. No AI quality or savings claims.' : `${provider} answers your questions. ${state.semanticEnabled ? 'Exact and semantic caching are enabled.' : 'Exact caching is enabled; semantic lookup is off.'} Usage follows your provider account plan and limits.`;
   const hosting = publicDemo && state.publicConfig.hosting === 'cloud' ? 'Cloud hosted. No local server needs to stay running. ' : '';
   if (sample) strong.textContent='Harbor Outfitters public sample workspace. ';
   $('#notice-text').append(strong,document.createTextNode(hosting + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
@@ -229,7 +229,7 @@ function usePublic(openPlayground=true) {
 async function initializePublicDemo() {
   try {
     const config = await request('/demo/config','');
-    if (config.enabled) { state.publicConfig=config; usePublic(false); }
+    if (config.enabled && config.configured) { state.publicConfig=config; usePublic(false); }
   } catch { /* Offline preview stays available when the service cannot be reached. */ }
 }
 $('#use-preview').addEventListener('click',usePreview);

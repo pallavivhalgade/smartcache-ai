@@ -308,3 +308,19 @@ def test_company_comparison_is_disabled_by_default(public):
     response=public.client.post("/demo/isolation/compare",json={})
     assert response.status_code==404
     public.fake.generate_answer.assert_not_awaited()
+
+
+def test_hosted_demo_config_fails_closed_when_database_unavailable(monkeypatch):
+    for name, value in {"APP_MODE":"demo", "PUBLIC_DEMO_ENABLED":"true",
+                        "SMARTCACHE_CLOUD_DEPLOYMENT":"true", "DB_HOST":"database.example.invalid",
+                        "DB_PASSWORD":"fictional-private-password", "DB_ALLOW_REMOTE":"true",
+                        "DB_SSLMODE":"verify-full", "CACHE_TENANT_ID":str(uuid4())}.items():
+        monkeypatch.setenv(name, value)
+    engine = Mock(side_effect=SQLAlchemyError("private-database-details"))
+    monkeypatch.setattr("app.public_demo.runtime_engine", engine)
+    with TestClient(app) as client:
+        response = client.get("/demo/config")
+    assert response.status_code == 200
+    assert response.json()["enabled"] is True and response.json()["configured"] is False
+    assert "private-database-details" not in response.text
+    engine.assert_called_once()

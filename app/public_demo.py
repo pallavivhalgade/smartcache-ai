@@ -54,7 +54,19 @@ def configuration():
 @router.get("/config")
 def demo_config():
     try:
-        settings, provider, _ = configuration()
+        settings, provider, tenant = configuration()
+        # Fail closed to the browser preview if the hosted demo database cannot be verified.
+        if provider.app_mode == 'demo' and load_deployment_settings().cloud:
+            engine = None
+            try:
+                from app.tenant_isolation import inspect_isolation
+                engine = runtime_engine()
+                inspect_isolation(engine, tenant)
+            except (SQLAlchemyError, ValidationError):
+                return {"enabled": True, "configured": False, "detail": "Hosted database verification is unavailable.", "semantic_enabled": False}
+            finally:
+                if engine is not None:
+                    engine.dispose()
         try:
             company_samples_enabled = load_company_comparison_settings().enabled
         except ValidationError:
