@@ -4,7 +4,7 @@
 
 **Multi-tenant LLM caching and observability platform with a bounded public demo.**
 
-[Live demo](https://smartcache-ai.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
+[Live demo](https://smartcache-ai.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions) | [API reference](https://smartcache-ai.vercel.app/docs) | [Release & benchmark report](evaluation/RELEASE_VERIFICATION.md)
 
 The observability workspace reports request outcomes, latency, model usage and the recorded semantic evaluation. The bounded fictional support workload demonstrates cache safety. SmartCache AI checks for a safe, reusable answer before asking an LLM to generate
 another one. Its dashboard shows the answer source, response time, provider tokens
@@ -54,7 +54,10 @@ flowchart TD
     Policy --> Exact[Find a fresh, compatible answer for the selected company]
     Exact --> Database[(Neon PostgreSQL and pgvector)]
     Exact --> Cached[Return cached answer without a new AI call]
-    Exact --> Semantic[Exact miss: reviewed MiniLM vector lookup]\n    Semantic --> Database\n    Semantic --> Cached\n    Semantic --> Quota[Semantic miss: reserve generation allowance]
+    Exact --> Semantic[Exact miss: reviewed MiniLM vector lookup]
+    Semantic --> Database
+    Semantic --> Cached
+    Semantic --> Quota[Semantic miss: reserve generation allowance]
     Quota --> Groq[Generate a Northstar answer through Groq]
     Groq --> Admission[Check whether the answer is eligible to store]
     Admission --> Database
@@ -135,7 +138,8 @@ local launcher or private hosting environment variables.
 | CACHE_TENANT_ID | Server-owned primary company identity |
 | SMARTCACHE_API_KEY | Separate private credential for protected operator endpoints |
 | CACHE_TTL_SECONDS | Cached-answer lifetime |
-| SEMANTIC_CACHE_ENABLED | Explicit semantic-lookup configuration |\n| PUBLIC_SEMANTIC_ENABLED | Enable bounded hosted semantic retrieval |
+| SEMANTIC_CACHE_ENABLED | Explicit semantic-lookup configuration |
+| PUBLIC_SEMANTIC_ENABLED | Enable bounded hosted semantic retrieval |
 | PUBLIC_DEMO_ENABLED | Enable bounded anonymous public access |
 | ISOLATION_DEMO_ENABLED | Enable the separately configured public company samples |
 
@@ -194,6 +198,19 @@ In a small fictional 42-case non-exact query diagnostic, the reviewed-question
 gate made four correct and zero incorrect semantic hits at 0.70; similarity-only
 made fourteen correct and seven incorrect hits. This is not a production
 accuracy, latency, or cost-savings claim.
+
+## Measured release results
+
+| Test | Result |
+| --- | --- |
+| Hosted warm-cache sample | 10/10 successful requests: five exact, five semantic |
+| Median exact / semantic latency | 1,179 ms / 1,941 ms |
+| New LLM calls and provider tokens during warm-cache sample | 0 / 0 |
+| Estimated tokens avoided in sample | Approximately 4,640 |
+| Offline MiniLM evaluation | 10,500 repeated decisions: 42 non-exact cases × 5 thresholds × 2 modes × 25 repetitions |
+| Reviewed-policy results at cosine threshold 0.70 | 4 correct hits, 0 incorrect per 42-case sweep |
+
+See the [release verification report](evaluation/RELEASE_VERIFICATION.md) for architecture, raw timings, reproducibility steps and limitations. These controlled samples do not represent general production traffic, billing savings, or 10,500 independent prompts. The upgraded branch was merged through [PR #1](https://github.com/pallavivhalgade/smartcache-ai/pull/1); [merge CI passed](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/52575844222).
 
 ## Repository structure
 
