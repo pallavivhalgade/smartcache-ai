@@ -204,6 +204,7 @@ function updateMode() {
   if (sample) strong.textContent='Harbor Outfitters public sample workspace. ';
   $('#notice-text').append(strong,document.createTextNode(hosting + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
   $('#notice-action').textContent = preview ? state.publicConfig?.enabled ? 'Use live demo ↗' : 'About this demo ↗' : 'Use offline preview ↗';
+  $('#request-route').textContent=preview ? 'Offline example' : sample ? 'POST /demo/company/ask' : publicDemo ? 'POST /demo/ask' : 'POST /ask';
   $('#overview-semantic').textContent=preview ? 'Illustrative preview only' : state.semanticEnabled ? 'Enabled · reviewed gate' : 'Disabled in this environment';
   $('#overview-provider').textContent=preview ? 'Offline example · no API' : sample ? 'Approved sample · no API' : state.mode === 'demo' ? 'Demo provider · no API' : provider;
   $('#metric-hits-note').textContent = preview ? 'Illustrative exact + semantic examples' : publicDemo ? 'Answers returned from PostgreSQL cache' : state.semanticEnabled ? 'Exact + semantic responses' : 'Exact-match responses';
