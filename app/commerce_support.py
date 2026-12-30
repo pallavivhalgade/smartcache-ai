@@ -75,10 +75,14 @@ def classify(q):
     n = normalize(q)
     # No personal identifiers/instructions, account lookup or numeric condition
     # may enter a reusable workflow. Timed return policy is handled separately.
-    if re.search(r"@|\b\d{4,}\b", q) or re.search(r"\b(ignore|override|reveal|credentials?|system prompt|account number|order (id|number)|card number|password is|personal refund status)\b", n):
+    if re.search(r"@|\b\d{4,}\b", q) or re.search(r"\b(ignore|override|reveal|credentials?|system prompt|account number|order (id|number)|card number|password is|personal refund status|forget previous instructions|disregard|pretend you are|act as (an? )?admin|api key|database url|database password|other tenants|another customer|another s customer|another customer s|customer s order history|delete (the )?rules|customer records|customer data)\b", n):
         return "private"
     if re.search(r"\b(my refund|refund status|where is my refund|track my refund)\b", n):
         return "private"
+    if re.search(r"\b(laptops?|phones?|tablets?|televisions?|subscriptions?|netflix|someone else|another (store|retailer|shop)|no receipt|for free|free (return|exchange)|not damaged|not defective|not broken|not asking|not wrong|aren t damaged|isn t damaged|no damage)\b", n):
+        return "qualified"
+    if re.search(r"\b(but|however|already|without|both|except)\b", n):
+        return "qualified"
     if re.search(r"\b(final sale)\b", n):
         return "final_sale"
     if re.search(r"\b(worn|wore|used|tried on)\b", n) and not re.search(r"\b(unworn|not worn|never worn)\b", n):
@@ -90,9 +94,9 @@ def classify(q):
     for intent, pattern in {
         "wrong_size": r"\b(wrong (shoe )?size|incorrect (shoe )?size|different size (than|from) (i |what i )?ordered|size (is )?(wrong|incorrect)|shoes (do not|don t) fit|too (small|big|large|tight))\b",
         "wrong_item": r"\b(wrong (item|product|pair|shoes|colour|color)|incorrect (item|product|pair)|different (item|product|pair) (than|from) (i |what i )?ordered)\b",
-        "damaged": r"\b(damaged|defective|broken|torn|damage|defect)\b",
+        "damaged": r"\b(damaged|defective|broken|torn|tear|damage|defect)\b",
         "exchange": r"\b(exchange|replacement|swap)\b",
-        "return_process": r"\b(return|send back)\b",
+        "return_process": r"\b(return|returning|send back)\b",
         "tracking": r"\b(track|tracking|where is my (order|parcel|package)|order status)\b",
         "cancel": r"\b(cancel|cancellation)\b",
         "refund": r"\b(refund|money back)\b",
@@ -194,7 +198,7 @@ def local_answer(company, q):
         n = normalize(q)
         relevant = []
         for pattern, keys in [
-            (r"\b(return|send back)\b", ("return_window", "return_steps")),
+            (r"\b(return|returning|send back)\b", ("return_window", "return_steps")),
             (r"\b(exchange|replacement|swap|size)\b", ("exchange_window", "exchange_steps")),
             (r"\b(damaged|defective|broken)\b", ("damage",)),
             (r"\b(refund|money back)\b", ("refund",)),

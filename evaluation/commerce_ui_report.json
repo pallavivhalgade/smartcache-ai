@@ -1,0 +1,5 @@
+{
+  "status": "blocked_locally",
+  "reason": "Chromium wrapper present but executable /usr/lib/chromium/chromium missing. Browser QA is configured in CI.",
+  "real_provider_calls": 0
+}

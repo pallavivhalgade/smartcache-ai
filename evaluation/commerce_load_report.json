@@ -1,0 +1,14 @@
+{
+  "method": "Local handler, warm in-memory cache adapter; no network or DB/provider latency. Not a hosting capacity result.",
+  "requests": 120,
+  "concurrency": 10,
+  "passed": 120,
+  "failed": 0,
+  "duration_seconds": 0.0946,
+  "real_provider_calls": 0,
+  "latency_ms": {
+    "p50": 5.2531,
+    "p95": 9.5145,
+    "p99": 11.9656
+  }
+}

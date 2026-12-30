@@ -424,3 +424,36 @@ def test_commerce_cache_exact_semantic_and_tenant_boundaries(comparison_pair):
     cb.save(b,"\n\n".join(b.facts),usage={"input_tokens":100,"output_tokens":20,"total_tokens":120})
     assert "14 days" in cb.find(b)[1] and "30 days" in ca.find(a)[1]
     assert ca.find(make_scope("northstar",tenant_a,"My shoes arrived damaged","damaged",p,3600)) is None
+
+def test_commerce_cache_expiration_policy_version_and_concurrent_tenants(comparison_pair,database_engine,monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from datetime import datetime, timedelta, timezone
+    from app.commerce_support import CommerceCache, make_scope, facts_for, COMPANIES
+    first,tenant_a,second,tenant_b,_,_,_=comparison_pair
+    p=SimpleNamespace(generation_provider="groq",generation_model="test",generation_max_output_tokens=512)
+    q="I received the wrong shoe size. What should I do?"
+    a=make_scope("northstar",tenant_a,q,"wrong_size",p,3600)
+    b=make_scope("harbor",tenant_b,q,"wrong_size",p,3600)
+    ca,cb=CommerceCache(lambda:first),CommerceCache(lambda:second)
+    # Concurrent writes use distinct restricted roles and tenants.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes=[pool.submit(cache.save,scope,"\n\n".join(scope.facts)) for cache,scope in [(ca,a),(cb,b)]]
+        for f in writes: f.result()
+    def read(i):
+        cache,scope,days=(ca,a,30) if i%2==0 else (cb,b,14)
+        status,answer,_=cache.find(scope)
+        return status=="exact_hit" and f"{days} days" in answer
+    # Read bursts execute against PostgreSQL; no provider calls.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assert all(pool.map(read,range(40)))
+    changed_model=SimpleNamespace(**{**vars(p),"generation_model":"changed"})
+    assert ca.find(make_scope("northstar",tenant_a,q,"wrong_size",changed_model,3600)) is None
+    monkeypatch.setitem(COMPANIES["northstar"],"days",21)
+    changed=make_scope("northstar",tenant_a,q,"wrong_size",p,3600)
+    assert ca.find(changed) is None
+    monkeypatch.setitem(COMPANIES["northstar"],"days",30)
+    with database_engine.begin() as conn:
+        conn.execute(text("UPDATE cache_entries SET expires_at=:expired WHERE tenant_id=:tenant AND exact_key=:key"),
+            {"expired":datetime.now(timezone.utc)-timedelta(seconds=1),"tenant":tenant_a,"key":a.exact_key})
+    assert ca.find(a) is None and cb.find(b)[0]=="exact_hit"

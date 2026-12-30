@@ -34,3 +34,11 @@ jobs:
           node --check app/web/app.js
           node --check scripts/ui_review.cjs
           node --test tests/ui.test.mjs
+      - name: Install isolated browser QA tools
+        run: |
+          npm install --prefix .pytest_cache/ui-tools --no-save --package-lock=false playwright@1.62.1
+          .pytest_cache/ui-tools/node_modules/.bin/playwright install --with-deps chromium firefox
+      - name: Browser responsiveness checks
+        run: |
+          NODE_PATH=.pytest_cache/ui-tools/node_modules UI_BROWSER=chromium node scripts/commerce_ui_review.cjs
+          NODE_PATH=.pytest_cache/ui-tools/node_modules UI_BROWSER=firefox node scripts/commerce_ui_review.cjs

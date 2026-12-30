@@ -97,3 +97,34 @@ def test_mocked_generation_exact_semantic_fallback(monkeypatch):
     assert run("How long does a refund take?").llm_calls==0
     assert run("What is the warranty on boots?").cache_reason=="policy_unavailable"
     assert llm.generate_answer.await_count==3
+
+@pytest.mark.parametrize("phase,kind,reason,calls",[
+    ("request","quota","policy_quota_fallback",0),
+    ("lookup","db","policy_database_fallback",0),
+    ("generation","quota","policy_quota_fallback",0),
+    ("generation","db","policy_database_fallback",0),
+    ("provider","provider","policy_provider_fallback",1),
+    ("save","db","validated_answer_cache_unavailable",1),
+])
+def test_retail_failure_recovery(monkeypatch,phase,kind,reason,calls):
+    from fastapi import HTTPException
+    from sqlalchemy.exc import SQLAlchemyError
+    from app.llm import LLMError
+    import app.commerce_support as cs
+    error = {"quota":HTTPException(429),"db":SQLAlchemyError("test db unavailable"),
+             "provider":LLMError(503,"test provider unavailable")}[kind]
+    cache=Mock()
+    cache.find.return_value=None
+    request=Mock()
+    generation=Mock()
+    llm=SimpleNamespace(generate_answer=AsyncMock(return_value="[0,1,2,3]"),usage=None)
+    targets={"request":request,"lookup":cache.find,"generation":generation,"provider":llm.generate_answer,"save":cache.save}
+    targets[phase].side_effect=error
+    monkeypatch.setattr(cs,"CommerceCache",lambda _:cache)
+    monkeypatch.setattr(cs,"load_cache_settings",lambda:SimpleNamespace(ttl_seconds=3600))
+    monkeypatch.setattr(cs,"GroqProvider",lambda *_:llm)
+    r=asyncio.run(answer_support("harbor","I received the wrong shoe size.",uuid4(),provider(),Mock(),request,generation,perf_counter()))
+    assert r.cache_reason==reason and r.llm_calls==calls and "14 days" in r.answer
+    assert r.cache_status==("miss" if phase=="save" else "bypass")
+    if phase!="save": cache.save.assert_not_called()
+    if calls==0: llm.generate_answer.assert_not_awaited()

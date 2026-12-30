@@ -1,4 +1,5 @@
 import {BENCHMARK} from './benchmark.mjs';
+import {COMMERCE_REPORT} from './commerce_report.mjs';
 import {createPreview, summarize, summarizeSavings, summarizeUsage, providerUsage, responseLabel, responseStep, comparisonIsVerified, failureDetails, failureLabel, RequestError} from './preview.mjs';
 import {workspaceProfile,createCompanyHistory} from './workspaces.mjs';
 
@@ -12,7 +13,7 @@ const views = {
   playground:['Request playground','Request playground','Run a sample prompt and inspect the cache decision and provider response.'],
   activity:['Request logs','Request logs','Inspect request outcomes, timing and token usage from this session.'],
   analytics:['Analytics','Session analytics','Measured backend activity and separately labeled offline illustrations.'],
-  evaluation:['Evaluation lab','Evaluation lab','Explore recorded MiniLM evaluation results without changing production settings.'],
+  evaluation:['Evaluation lab','Evaluation lab','Review retail regression outcomes and recorded MiniLM retrieval results.'],
   guide:['Architecture','Cache architecture','Exact lookup, guarded semantic reuse and provider fallback.'],
   isolation:['Tenant isolation','Two companies. Separate answers.','Compare Northstar Gear and Harbor Outfitters, then verify that their data stays separate.'],
 };
@@ -418,6 +419,27 @@ function renderEvaluation() {
     root.append(group);
   }
 }
+function renderCommerceEvaluation() {
+  const {primary,followup,baseline,load}=COMMERCE_REPORT;
+  $('#overview-qa-cases').textContent=primary.total+followup.total;
+  $('#overview-qa-passed').textContent=primary.passed+followup.passed;
+  $('#overview-qa-false-hits').textContent=primary.semantic.false_positive+followup.semantic.false_positive;
+  if(load) $('#commerce-load-note').textContent='Warm-cache handler burst: '+load.passed+'/'+load.requests+' checks passed with concurrency '+load.concurrency+'; p95 '+load.latency_ms.p95.toFixed(2)+' ms. In-memory adapter, zero real provider calls; not a hosted capacity result.';
+  const summary=$('#commerce-eval-summary');
+  const stats=[
+    [primary.passed+' / '+primary.total,'Primary cases passed'],
+    [followup.passed+' / '+followup.total,'Follow-up cases passed'],
+    [String(primary.semantic.false_positive+followup.semantic.false_positive),'Observed false semantic hits'],
+  ];
+  for(const [value,label] of stats) {const cell=element('div');cell.append(element('strong',value),element('span',label));summary.append(cell);}
+  const root=$('#commerce-eval-chart');
+  for(const [key,label] of Object.entries({semantic:'Semantic equivalence',fresh:'Fresh workflows',contrast:'Different meanings',policy:'Stable policies',ambiguous:'Ambiguous cases',exact:'Exact match',security:'Security probes',unsupported:'Unknown queries',isolation:'Tenant separation'})) {
+    const row=primary.categories[key];
+    root.append(chartRow(label,row.passed,row.cases,'positive'));
+  }
+  $('#commerce-eval-note').textContent = 'Initial primary suite: '+baseline.passed+'/'+baseline.total+' passed, '+baseline.semantic.false_positive+' false semantic hits. After fixes: '+primary.passed+'/'+primary.total+' passed; semantic precision '+(100*primary.semantic.precision).toFixed(1)+'%, recall '+(100*primary.semantic.recall).toFixed(1)+'% on this development suite only. Offline handler p50 / p95 / p99: '+[primary.offline_latency_ms.p50,primary.offline_latency_ms.p95,primary.offline_latency_ms.p99].map(v=>v.toFixed(2)+' ms').join(' / ')+'. These times exclude real database and network work.';
+}
+renderCommerceEvaluation();
 $('#eval-threshold').addEventListener('change',renderEvaluation);
 renderEvaluation();
 function refreshSession() { renderStats(); renderActivity(); renderBreakdown(); }

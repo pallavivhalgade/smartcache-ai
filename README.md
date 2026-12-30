@@ -256,3 +256,30 @@ Open Tenant isolation and run the company comparison to check separate restricte
 logins and policies for the two fictional public companies. Real Groq generation
 requires a separately configured free-tier API key; the deterministic provider
 does not claim provider calls or token savings.
+
+## Retail support regression and performance checks
+
+The [primary dataset](evaluation/commerce_cases.tsv) contains 150 distinct fictional questions, each checked against both tenants (300 evaluations). A second set contains 20 distinct questions (40 evaluations). The tests execute the actual commerce routing/response coordinator with a deterministic provider stub and an in-memory persistence adapter. They validate expected intent, cache outcome, provider-call accounting and required answer evidence. Results are development/regression checks, not an unbiased estimate of live accuracy.
+
+| Recorded check | Before fixes | After fixes |
+|---|---:|---:|
+| Primary suite passed | 272/300 | 300/300 |
+| Primary false semantic hits | 8 | 0 |
+| Primary semantic precision | 87.5% | 100% |
+| Primary semantic recall | 93.3% | 100% |
+| Follow-up suite passed | 30/40 | 40/40 |
+| Follow-up false semantic hits | 6 | 0 |
+
+The test-driven fixes prevent negated issues, unsupported products, unrelated tracking or subscription requests, missing receipt/fee conditions and additional instruction/private-data patterns from being reused as equivalent questions. Both datasets were used in development; **100% on these cases is not 100% production accuracy**.
+
+Reproduce without a paid provider:
+```bash
+python -m evaluation.commerce_benchmark
+python -m evaluation.commerce_benchmark --holdout
+python -m evaluation.commerce_load
+python -m pytest --run-postgres -q
+```
+
+[Full primary report](evaluation/commerce_report.json) · [Original failures](evaluation/commerce_baseline.json) · [Follow-up report](evaluation/commerce_holdout_report.json) · [Concurrent warm-cache report](evaluation/commerce_load_report.json).
+
+The 120-request, 10-concurrency warm-cache workload uses an in-memory adapter and no external calls. It is not a hosted capacity benchmark. Isolated PostgreSQL CI also checks 40 concurrent reads across separate tenant roles, expiry, cache invalidation when model or policy changes, and actual role boundaries. Run browser QA with optional Playwright and Chromium/Firefox installed via `node scripts/commerce_ui_review.cjs` (`UI_BROWSER=firefox` for Firefox). The production dashboard's session metrics remain distinct from offline tests.
