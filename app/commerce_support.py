@@ -196,10 +196,31 @@ def local_answer(company, q):
         return "I cannot check private account, order or refund information in this public demo. " + SUPPORT, "private_information"
     if intent == "qualified":
         n = normalize(q)
+        # Keep the fallback grounded and focused. Negated or unrelated topics
+        # must not prompt us to offer their corresponding policy.
+        contact = ("For a representative, use Help > Contact Support in the fictional "
+                   "storefront. No live support channel is connected to this demo.")
+        if re.search(r"\b(laptops?|phones?|tablets?|televisions?|subscriptions?|netflix|someone else|another (store|retailer|shop))\b", n):
+            return ("I only have verified policy information for this retailer's shoes "
+                    "and general order support. I can't confirm that request. " + contact), "policy_unavailable"
+        if re.search(r"\bnot asking for (a )?return\b", n):
+            return ("I don't have verified information about your requested policy. " + contact), "policy_unavailable"
+        if re.search(r"\b(not damaged|not defective|not broken|aren t damaged|isn t damaged|no damage)\b", n) and re.search(r"\b(return|returning|send back)\b", n):
+            return (facts["return_window"] + " " + facts["return_steps"] + " " + contact), "policy_unavailable"
+        if re.search(r"\b(no receipt|without (the )?(original )?(receipt|label|box)|lost the packaging)\b", n):
+            topic = "exchange" if re.search(r"\b(exchange|size)\b", n) else "return"
+            return ("The sample policy does not specify whether that missing document or "
+                    "packaging affects eligibility. " + facts[topic + "_window"] + " " + contact), "policy_unavailable"
+        if re.search(r"\b(for free|free (return|exchange)|fee|cost|charge|pay for return shipping)\b", n):
+            return ("The sample policy does not specify return or exchange fees, including "
+                    "return shipping costs. " + contact), "policy_unavailable"
+        if re.search(r"\b(international|overseas)\b", n):
+            return ("The sample policy does not specify international shipping availability "
+                    "or delivery times. " + contact), "policy_unavailable"
         relevant = []
         for pattern, keys in [
-            (r"\b(return|returning|send back)\b", ("return_window", "return_steps")),
-            (r"\b(exchange|replacement|swap|size)\b", ("exchange_window", "exchange_steps")),
+            (r"\b(return|returning|send back)\b", ("return_window",)),
+            (r"\b(exchange|replacement|swap|size)\b", ("exchange_window",)),
             (r"\b(damaged|defective|broken)\b", ("damage",)),
             (r"\b(refund|money back)\b", ("refund",)),
             (r"\b(shipping|delivery)\b", ("shipping",)),
@@ -207,8 +228,9 @@ def local_answer(company, q):
         ]:
             if re.search(pattern,n):
                 relevant.extend(facts[k] for k in keys)
-        return ("I cannot confirm the specific conditions in your question. "
-                + " ".join(dict.fromkeys(relevant)) + " " + SUPPORT), "policy_unavailable"
+        return ("I can't confirm that exception from the available policy. "
+                + (" ".join(dict.fromkeys(relevant[:2])) + " " if relevant else "")
+                + contact), "policy_unavailable"
     if intent == "unknown":
         return "I don't have verified company information about that request. " + SUPPORT, "policy_unavailable"
     return None

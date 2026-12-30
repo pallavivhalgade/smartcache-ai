@@ -446,7 +446,7 @@ def test_commerce_cache_expiration_policy_version_and_concurrent_tenants(compari
         return status=="exact_hit" and f"{days} days" in answer
     # Read bursts execute against PostgreSQL; no provider calls.
     with ThreadPoolExecutor(max_workers=8) as pool:
-        assert all(pool.map(read,range(40)))
+        assert all(pool.map(read,range(200)))
     changed_model=SimpleNamespace(**{**vars(p),"generation_model":"changed"})
     assert ca.find(make_scope("northstar",tenant_a,q,"wrong_size",changed_model,3600)) is None
     monkeypatch.setitem(COMPANIES["northstar"],"days",21)

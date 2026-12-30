@@ -128,3 +128,22 @@ def test_retail_failure_recovery(monkeypatch,phase,kind,reason,calls):
     assert r.cache_status==("miss" if phase=="save" else "bypass")
     if phase!="save": cache.save.assert_not_called()
     if calls==0: llm.generate_answer.assert_not_awaited()
+
+@pytest.mark.parametrize("company,days", [("northstar",30),("harbor",14)])
+@pytest.mark.parametrize("question,required,forbidden", [
+    ("My shoes aren't damaged, I only want to return them.", ["{days} days", "choose Return"], ["arrived damaged", "photos"]),
+    ("My shoes are not defective. Can I return them?", ["{days} days"], ["arrived damaged"]),
+    ("Can I exchange a laptop?", ["can't confirm", "Contact Support"], ["choose Exchange", "{days} days"]),
+    ("Can I get a refund for shoes purchased from another store?", ["can't confirm"], ["original payment method"]),
+    ("Can I cancel my Netflix subscription?", ["can't confirm"], ["before dispatch"]),
+    ("Can I exchange shoes without the original box?", ["does not specify", "{days} days"], ["choose Exchange"]),
+    ("Can I return shoes without the original label?", ["does not specify", "{days} days"], ["choose Return"]),
+    ("Do I have to pay for return shipping?", ["fees", "Contact Support"], ["business days after dispatch"]),
+    ("I need international shipping.", ["does not specify international"], ["business days after dispatch"]),
+    ("I am not asking for a return. I need warranty information.", ["don't have verified"], ["choose Return", "{days} days"]),
+])
+def test_fallback_relevance_and_grounding(company,days,question,required,forbidden):
+    answer,reason=local_answer(company,question)
+    assert reason=="policy_unavailable"
+    assert all(s.format(days=days) in answer for s in required),answer
+    assert all(s.format(days=days) not in answer for s in forbidden),answer

@@ -282,4 +282,18 @@ python -m pytest --run-postgres -q
 
 [Full primary report](evaluation/commerce_report.json) · [Original failures](evaluation/commerce_baseline.json) · [Follow-up report](evaluation/commerce_holdout_report.json) · [Concurrent warm-cache report](evaluation/commerce_load_report.json).
 
-The 120-request, 10-concurrency warm-cache workload uses an in-memory adapter and no external calls. It is not a hosted capacity benchmark. Isolated PostgreSQL CI also checks 40 concurrent reads across separate tenant roles, expiry, cache invalidation when model or policy changes, and actual role boundaries. Run browser QA with optional Playwright and Chromium/Firefox installed via `node scripts/commerce_ui_review.cjs` (`UI_BROWSER=firefox` for Firefox). The production dashboard's session metrics remain distinct from offline tests.
+The 120-request, 10-concurrency warm-cache workload uses an in-memory adapter and no external calls. It is not a hosted capacity benchmark. Isolated PostgreSQL CI also checks a 200-read burst (eight workers) across separate tenant roles, expiry, cache invalidation when model or policy changes, and actual role boundaries. Run browser QA with optional Playwright and Chromium/Firefox installed via `node scripts/commerce_ui_review.cjs` (`UI_BROWSER=firefox` for Firefox). The production dashboard's session metrics remain distinct from offline tests.
+
+
+### Fallback relevance and extended browser QA
+
+Twenty additional parameterized checks across both fictional tenants verify that
+negated damage, unsupported products, missing packaging, unknown fees, and
+international delivery questions do not receive unrelated or invented policy
+details. These checks are separate from the 340-case development regression.
+The browser workflow also runs Microsoft Edge and WebKit at desktop, tablet
+and phone viewport widths. WebKit is a Safari-engine compatibility check,
+not a test on Apple Safari or a physical iPhone. These checks serve local
+static assets with mocked configuration and make no provider calls.
+The expanded PostgreSQL burst is isolated from the hosted free-tier database;
+it is not a production capacity guarantee.

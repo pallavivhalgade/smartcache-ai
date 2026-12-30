@@ -1,5 +1,5 @@
-/* Requires optional Playwright and a locally installed Chromium. No API call. */
-const { chromium, firefox } = require('playwright');
+/* Requires optional Playwright and a locally installed browser. No API call. */
+const { chromium, firefox, webkit } = require('playwright');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -22,7 +22,12 @@ const server=http.createServer((req,res)=>{
  try {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
-  browser=await (browserName==='firefox'?firefox:chromium).launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),...(browserName==='chromium'?{args:['--no-sandbox']}: {})});
+  const engines={chromium,firefox,webkit,msedge:chromium};
+  assert.ok(engines[browserName], 'Unsupported UI_BROWSER');
+  browser=await engines[browserName].launch({headless:true,
+    ...(browserName==='msedge'?{channel:'msedge'}:{}),
+    ...(browserName==='chromium'&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),
+    ...(['chromium','msedge'].includes(browserName)?{args:['--no-sandbox']}: {})});
   for(const [label,width,height] of [['desktop',1440,900],['tablet',768,1024],['mobile',390,844]]){
     const page=await browser.newPage({viewport:{width,height}});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
