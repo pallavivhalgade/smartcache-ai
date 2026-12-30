@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import load_cache_settings, load_public_demo_settings, load_settings, load_database_settings, load_deployment_settings, load_company_comparison_settings
-from app.database import session_scope
+from app.database import session_scope, public_pool
 from app.exact_cache import PUBLIC_QUESTIONS, prepare_scope
 from app.faq_policy import canonical_question, public_clarification, return_policy_answer
 from app.llm import LLMError
@@ -166,6 +166,18 @@ async def public_company_ask(request: PublicCompanyQuestionRequest):
         tenant = primary_tenant if request.company == "northstar" else comparison.tenant_id
         factory = runtime_engine if request.company == "northstar" else lambda: create_database_engine(
             database.model_copy(update={"user": comparison.user, "password": comparison.password}))
+        if database.cloud_runtime:
+            # Both roles retain separate pools. Durable public quotas always
+            # use the primary role, never the selected company's identity.
+            primary = lambda: public_pool(database, "northstar")
+            selected = database if request.company == "northstar" else database.model_copy(update={
+                "user": comparison.user, "password": comparison.password})
+            factory = lambda: public_pool(selected, request.company)
+            return await asyncio.wait_for(answer_support(
+                request.company, request.question, tenant, provider, factory,
+                lambda: reserve(primary_tenant, settings, engine=primary()),
+                lambda: reserve(primary_tenant, settings, generation=True, engine=primary()),
+                started, pooled=True), timeout=45)
         return await asyncio.wait_for(answer_support(
             request.company, request.question, tenant, provider, factory,
             lambda: reserve(primary_tenant, settings),
@@ -186,11 +198,15 @@ def demo_policies():
         for key, value in COMPANIES.items()}}
 
 
-def reserve(tenant, settings, *, generation=False):
+def reserve(tenant, settings, *, generation=False, engine=None):
     """Atomic quota reservation across all instances; failures cannot open the gate."""
-    engine = runtime_engine()
+    pooled = engine is not None
+    engine = engine if pooled else runtime_engine()
     try:
         with session_scope(engine, tenant) as session:
+            if pooled:
+                from app.operations import check_runtime
+                check_runtime(session.connection())
             now = session.scalar(select(func.clock_timestamp())).astimezone(timezone.utc)
             minute = now.replace(second=0, microsecond=0)
             day = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -214,7 +230,8 @@ def reserve(tenant, settings, *, generation=False):
                     retry = max(1, math.ceil((expiry-now).total_seconds()))
                     raise HTTPException(429, detail, headers={**not_started_headers(code),"Retry-After":str(retry)})
     finally:
-        engine.dispose()
+        if not pooled:
+            engine.dispose()
 
 
 def saved_token_baseline(scope, answer):
@@ -241,6 +258,13 @@ async def demo_ask(request: PublicQuestionRequest):
     # Whole-question recognition only. Unsupported/personal text is not sent out.
     if canonical_question(request.question) not in PUBLIC_QUESTIONS:
         from app.commerce_support import answer_support
+        if load_deployment_settings().cloud:
+            factory = lambda: public_pool(load_database_settings(), "northstar")
+            return await asyncio.wait_for(answer_support(
+                "northstar", request.question, tenant, provider, factory,
+                lambda: reserve(tenant, settings, engine=factory()),
+                lambda: reserve(tenant, settings, generation=True, engine=factory()),
+                started, pooled=True), timeout=45)
         return await asyncio.wait_for(answer_support(
             "northstar", request.question, tenant, provider, runtime_engine,
             lambda: reserve(tenant, settings),

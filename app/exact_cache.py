@@ -119,8 +119,18 @@ def still_current(scope: CacheScope) -> bool:
 class ExactCache:
     """Short synchronous DB work; HTTP handler runs it off the event loop."""
 
-    def __init__(self, engine_factory=create_database_engine):
+    def __init__(self, engine_factory=create_database_engine, *, pooled=False):
         self.engine_factory = engine_factory
+        self.pooled = pooled
+
+    def _release_engine(self, engine):
+        if not self.pooled:
+            engine.dispose()
+
+    def _validate_runtime(self, session):
+        if self.pooled:
+            from app.operations import check_runtime
+            check_runtime(session.connection())
 
     @staticmethod
     def _check_tenant(session, tenant_id: UUID):
@@ -134,6 +144,7 @@ class ExactCache:
         engine = self.engine_factory()
         try:
             with session_scope(engine) as session:
+                self._validate_runtime(session)
                 self._check_tenant(session, scope.tenant_id)
                 entry = session.scalar(select(CacheEntry).where(
                     CacheEntry.tenant_id == scope.tenant_id,
@@ -147,7 +158,7 @@ class ExactCache:
                         return entry.answer
                 return None
         finally:
-            engine.dispose()
+            self._release_engine(engine)
 
     def save(self, scope: CacheScope, answer: str, *, embedding=None, usage=None) -> None:
         if not scope.admits(answer):
@@ -159,6 +170,7 @@ class ExactCache:
         engine = self.engine_factory()
         try:
             with session_scope(engine) as session:
+                self._validate_runtime(session)
                 self._check_tenant(session, scope.tenant_id)
                 now = datetime.now(timezone.utc)
                 # Serialize admissions for this tenant so concurrent writes respect its cap.
@@ -188,7 +200,7 @@ class ExactCache:
                 session.execute(delete(CacheEntry).where(CacheEntry.tenant_id == scope.tenant_id,
                                                         CacheEntry.id.in_(excess)))
         finally:
-            engine.dispose()
+            self._release_engine(engine)
 
 
 def create_cache_store() -> ExactCache:

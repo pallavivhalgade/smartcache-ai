@@ -82,3 +82,39 @@ def test_deployed_environment_cannot_fall_back_to_local_database(monkeypatch,fla
     monkeypatch.delenv("DB_HOST",raising=False)
     with pytest.raises(ValidationError,match="Cloud hosting"):
         load_database_settings()
+
+
+def test_public_pool_is_bounded_separate_and_rotates(monkeypatch):
+    from unittest.mock import Mock
+    from app.database import public_pool, close_public_pools
+    a,b,c=Mock(),Mock(),Mock()
+    create=Mock(side_effect=[a,b,c])
+    monkeypatch.setattr("app.database.create_database_engine",create)
+    close_public_pools()
+    try:
+        settings=DatabaseSettings(password="fictional-test")
+        other=settings.model_copy(update={"user":"fictional_other"})
+        assert public_pool(settings,"northstar") is a
+        assert public_pool(settings.model_copy(),"northstar") is a
+        assert public_pool(other,"harbor") is b
+        assert create.call_count==2
+        rotated=settings.model_copy(update={"password":type(settings.password)("rotated-test")})
+        assert public_pool(rotated,"northstar") is c
+        a.dispose.assert_called_once()
+        b.dispose.assert_not_called()
+        assert all(call.kwargs=={"bounded_pool":True} for call in create.call_args_list)
+        with pytest.raises(ValueError):
+            public_pool(settings,"untrusted-slot")
+    finally:
+        close_public_pools()
+    c.dispose.assert_called_once()
+    b.dispose.assert_called_once()
+
+
+def test_bounded_pool_connection_limits():
+    engine=create_database_engine(DatabaseSettings(password="fictional-test"),bounded_pool=True)
+    try:
+        assert engine.pool.size()==2
+        assert engine.pool.timeout()==3
+    finally:
+        engine.dispose()

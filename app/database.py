@@ -38,7 +38,7 @@ def trusted_database_roots():
         return str(Path(_root_directory.name, "roots.pem"))
 
 
-def create_database_engine(settings: DatabaseSettings | None = None) -> Engine:
+def create_database_engine(settings: DatabaseSettings | None = None, *, bounded_pool: bool = False) -> Engine:
     settings = settings if settings is not None else load_database_settings()
     # URL.create handles punctuation in passwords without manual URL escaping.
     url = URL.create(
@@ -52,7 +52,39 @@ def create_database_engine(settings: DatabaseSettings | None = None) -> Engine:
     return create_engine(
         url, pool_pre_ping=True, hide_parameters=True,
         connect_args=connection_options,
+        **({"pool_size": 2, "max_overflow": 2, "pool_timeout": 3, "pool_recycle": 120, "pool_use_lifo": True} if bounded_pool else {}),
     )
+
+
+# Separate, bounded warm pools for the two public sample roles only.
+# Every operation still sets transaction-local context and validates RLS.
+_public_pool_lock = Lock()
+_public_pools = {}
+
+
+def public_pool(settings: DatabaseSettings, slot: str) -> Engine:
+    if slot not in ("northstar", "harbor"):
+        raise ValueError("Unknown public pool slot")
+    with _public_pool_lock:
+        previous = _public_pools.get(slot)
+        if previous is not None and previous[0] == settings:
+            return previous[1]
+        # Including credentials in the comparison invalidates the pool on rotation.
+        engine = create_database_engine(settings, bounded_pool=True)
+        _public_pools[slot] = (settings.model_copy(deep=True), engine)
+        if previous is not None:
+            previous[1].dispose()
+        return engine
+
+
+def close_public_pools():
+    with _public_pool_lock:
+        for _, engine in _public_pools.values():
+            engine.dispose()
+        _public_pools.clear()
+
+
+atexit.register(close_public_pools)
 
 
 @contextmanager

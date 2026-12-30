@@ -29,7 +29,7 @@ const server=http.createServer((req,res)=>{
     ...(browserName==='chromium'&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),
     ...(['chromium','msedge'].includes(browserName)?{args:['--no-sandbox']}: {})});
   for(const [label,width,height] of [['desktop',1440,900],['tablet',768,1024],['mobile',390,844]]){
-    const page=await browser.newPage({viewport:{width,height}});
+    const page=await browser.newPage({viewport:{width,height},hasTouch:label!=="desktop",deviceScaleFactor:label==="mobile"?3:1,...(browserName!=="firefox"?{isMobile:label==="mobile"}:{})});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
     await page.goto(base);
@@ -41,6 +41,7 @@ const server=http.createServer((req,res)=>{
     const widths=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
     assert.ok(widths.document<=widths.viewport+1,JSON.stringify(widths));
     report.checks.push({name:label+' no document overflow',passed:true,...widths});
+    if(label!=='desktop') assert.ok(await page.evaluate(()=>navigator.maxTouchPoints>0));
     await page.locator('#eval-threshold').selectOption('0.9');
     assert.match(await page.locator('#eval-chart').innerText(),/Reviewed-policy gate/);
     report.checks.push({name:label+' existing MiniLM threshold control',passed:true});

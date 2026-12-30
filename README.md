@@ -297,3 +297,27 @@ not a test on Apple Safari or a physical iPhone. These checks serve local
 static assets with mocked configuration and make no provider calls.
 The expanded PostgreSQL burst is isolated from the hosted free-tier database;
 it is not a production capacity guarantee.
+
+### Hosted performance hardening
+
+Public commerce requests use two bounded, credential-specific warm engine pools
+(two retained connections and at most two overflow connections per role and
+process). Runtime role/RLS verification and transaction-local tenant context
+remain mandatory, and shared durable quotas are still checked before cache
+reads and generation. The exact path uses the unique tenant/exact-key index
+before scanning semantic candidates. Older protected/legacy FAQ paths retain
+their original behavior. A credential change replaces the affected pool.
+
+An additional 30 adversarial/positive-control checks cover cancellation negation,
+negated damage, third-party order requests, missing parcels, unrelated retailers
+and natural cancellation wording. These are development tests, not independent
+live accuracy certification. A 100-request, eight-worker isolated PostgreSQL
+commerce-coordinator burst includes durable quota writes and exact/semantic
+lookups across separate roles. It makes zero external provider calls. CI also
+runs touch/viewport emulation and a separate native Safari WebDriver smoke job
+on a public-repository macOS runner. Physical-device QA requires actual hardware.
+
+No public deployment is subjected to an unbounded stress test. Production
+capacity depends on hosting and DB connection limits, cold starts, concurrent
+visitor traffic, and provider quotas. Never claim that a cache hit is always
+faster than a fresh generation; report observed p50/p95 under specified conditions.

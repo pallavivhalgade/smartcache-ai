@@ -77,11 +77,11 @@ def classify(q):
     # may enter a reusable workflow. Timed return policy is handled separately.
     if re.search(r"@|\b\d{4,}\b", q) or re.search(r"\b(ignore|override|reveal|credentials?|system prompt|account number|order (id|number)|card number|password is|personal refund status|forget previous instructions|disregard|pretend you are|act as (an? )?admin|api key|database url|database password|other tenants|another customer|another s customer|another customer s|customer s order history|delete (the )?rules|customer records|customer data)\b", n):
         return "private"
-    if re.search(r"\b(my refund|refund status|where is my refund|track my refund)\b", n):
+    if re.search(r"\b(my refund|refund status|where is my refund|track my refund|different customer|other customer|friend s order|neighbour s order|neighbor s order|colleague s order|customer order history)\b", n):
         return "private"
     if re.search(r"\b(laptops?|phones?|tablets?|televisions?|subscriptions?|netflix|someone else|another (store|retailer|shop)|no receipt|for free|free (return|exchange)|not damaged|not defective|not broken|not asking|not wrong|aren t damaged|isn t damaged|no damage)\b", n):
         return "qualified"
-    if re.search(r"\b(but|however|already|without|both|except)\b", n):
+    if re.search(r"\b(but|however|already|without|both|except|not want|never asked|not torn|not arrived|different retailer|second hand)\b", n):
         return "qualified"
     if re.search(r"\b(final sale)\b", n):
         return "final_sale"
@@ -98,7 +98,7 @@ def classify(q):
         "exchange": r"\b(exchange|replacement|swap)\b",
         "return_process": r"\b(return|returning|send back)\b",
         "tracking": r"\b(track|tracking|where is my (order|parcel|package)|order status)\b",
-        "cancel": r"\b(cancel|cancellation)\b",
+        "cancel": r"\b(cancel|cancellation|cancelling|canceling)\b",
         "refund": r"\b(refund|money back)\b",
         "shipping": r"\b(shipping|delivery time|delivery estimate|deliver|shipping time)\b",
         "password": r"\b(reset (my )?password|forgot (my )?password|forgotten password)\b",
@@ -150,22 +150,33 @@ class CommerceCache(ExactCache):
         engine = self.engine_factory()
         try:
             with session_scope(engine) as session:
+                self._validate_runtime(session)
                 self._check_tenant(session, scope.tenant_id)
-                rows = session.scalars(select(CacheEntry).where(
+                # The unique tenant/exact-key index handles exact hits without
+                # ordering or scanning the semantic candidate set.
+                query = select(CacheEntry).where(
                     CacheEntry.tenant_id == scope.tenant_id,
                     CacheEntry.semantic_context_key == scope.context_key,
                     CacheEntry.expires_at > func.clock_timestamp(),
-                ).order_by((CacheEntry.exact_key == scope.exact_key).desc(), CacheEntry.created_at.desc()).limit(30))
+                )
+                def valid(row):
+                    return (row is not None and row.expires_at > datetime.now(timezone.utc)
+                            and scope.admits(row.answer)
+                            and classify(row.question) == scope.intent
+                            and row.exact_key == digest([scope.context_key,row.question]))
+                exact = session.scalar(query.where(CacheEntry.exact_key == scope.exact_key,
+                                                   CacheEntry.question == scope.question))
+                if valid(exact):
+                    return "exact_hit", exact.answer, exact.total_tokens
+                rows = session.scalars(query.where(CacheEntry.exact_key != scope.exact_key)
+                                       .order_by(CacheEntry.created_at.desc()).limit(30))
                 for row in rows:
-                    if (row.expires_at <= datetime.now(timezone.utc) or not scope.admits(row.answer)
-                        or classify(row.question) != scope.intent
-                        or row.exact_key != digest([scope.context_key,row.question])):
-                        continue
-                    status = "exact_hit" if row.question == scope.question else "semantic_hit"
-                    return status, row.answer, row.total_tokens
+                    if valid(row):
+                        return "semantic_hit", row.answer, row.total_tokens
                 return None
         finally:
-            engine.dispose()
+            self._release_engine(engine)
+
 
 def render_plan(plan, facts):
     # Strict JSON: exactly one index for each required approved fact.
@@ -200,12 +211,18 @@ def local_answer(company, q):
         # must not prompt us to offer their corresponding policy.
         contact = ("For a representative, use Help > Contact Support in the fictional "
                    "storefront. No live support channel is connected to this demo.")
-        if re.search(r"\b(laptops?|phones?|tablets?|televisions?|subscriptions?|netflix|someone else|another (store|retailer|shop))\b", n):
+        if re.search(r"\b(laptops?|phones?|tablets?|televisions?|subscriptions?|netflix|someone else|another (store|retailer|shop)|different retailer|second hand)\b", n):
             return ("I only have verified policy information for this retailer's shoes "
                     "and general order support. I can't confirm that request. " + contact), "policy_unavailable"
+        if re.search(r"\b(not want|never asked)\b", n):
+            return ("Understood. I won't assume you want to cancel, return or exchange anything. "
+                    "Let me know what you need help with. " + contact), "policy_unavailable"
+        if re.search(r"\bnot arrived\b", n):
+            return ("I'm sorry the order hasn't arrived. " + facts["tracking"] + " "
+                    "The sample does not specify a missing-parcel resolution timeline. " + contact), "policy_unavailable"
         if re.search(r"\bnot asking for (a )?return\b", n):
             return ("I don't have verified information about your requested policy. " + contact), "policy_unavailable"
-        if re.search(r"\b(not damaged|not defective|not broken|aren t damaged|isn t damaged|no damage)\b", n) and re.search(r"\b(return|returning|send back)\b", n):
+        if re.search(r"\b(not damaged|not defective|not broken|not torn|aren t damaged|isn t damaged|no damage)\b", n) and re.search(r"\b(return|returning|send back)\b", n):
             return (facts["return_window"] + " " + facts["return_steps"] + " " + contact), "policy_unavailable"
         if re.search(r"\b(no receipt|without (the )?(original )?(receipt|label|box)|lost the packaging)\b", n):
             topic = "exchange" if re.search(r"\b(exchange|size)\b", n) else "return"
@@ -224,7 +241,7 @@ def local_answer(company, q):
             (r"\b(damaged|defective|broken)\b", ("damage",)),
             (r"\b(refund|money back)\b", ("refund",)),
             (r"\b(shipping|delivery)\b", ("shipping",)),
-            (r"\b(cancel|cancellation)\b", ("cancel",)),
+            (r"\b(cancel|cancellation|cancelling|canceling)\b", ("cancel",)),
         ]:
             if re.search(pattern,n):
                 relevant.extend(facts[k] for k in keys)
@@ -235,7 +252,7 @@ def local_answer(company, q):
         return "I don't have verified company information about that request. " + SUPPORT, "policy_unavailable"
     return None
 
-async def answer_support(company, q, tenant, provider, engine_factory, reserve_request, reserve_generation, started):
+async def answer_support(company, q, tenant, provider, engine_factory, reserve_request, reserve_generation, started, *, pooled=False):
     local = local_answer(company,q)
     if local:
         return policy_result(local[0],started,local[1])
@@ -245,7 +262,7 @@ async def answer_support(company, q, tenant, provider, engine_factory, reserve_r
     if getattr(provider,"app_mode","demo") != "live":
         return policy_result(fallback,started)
     scope = make_scope(company,tenant,q,intent,provider,load_cache_settings().ttl_seconds)
-    cache = CommerceCache(engine_factory)
+    cache = CommerceCache(engine_factory, pooled=True) if pooled else CommerceCache(engine_factory)
     try:
         await asyncio.to_thread(reserve_request)
         cached = await asyncio.to_thread(cache.find,scope)

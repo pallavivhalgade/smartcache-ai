@@ -457,3 +457,61 @@ def test_commerce_cache_expiration_policy_version_and_concurrent_tenants(compari
         conn.execute(text("UPDATE cache_entries SET expires_at=:expired WHERE tenant_id=:tenant AND exact_key=:key"),
             {"expired":datetime.now(timezone.utc)-timedelta(seconds=1),"tenant":tenant_a,"key":a.exact_key})
     assert ca.find(a) is None and cb.find(b)[0]=="exact_hit"
+
+
+def test_pooled_commerce_coordinator_burst_isolated_postgres(comparison_pair, monkeypatch):
+    """Exercise real coordinator, durable quota, pooled roles and exact/semantic reads.
+    No production traffic and no provider calls. A quota rejection must fall back."""
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from app.commerce_support import CommerceCache, make_scope
+    from app.database import close_public_pools, public_pool
+    from app.config import load_database_settings, load_company_comparison_settings, load_settings
+    from app.public_demo import reserve
+    from app.config import PublicDemoSettings
+    from time import perf_counter
+    from app.commerce_support import answer_support
+    import asyncio
+    first,tenant_a,second,tenant_b,_,_,_=comparison_pair
+    monkeypatch.setenv("APP_MODE","live")
+    monkeypatch.setenv("LLM_PROVIDER","groq")
+    monkeypatch.setenv("GROQ_MODEL","test-model")
+    monkeypatch.setenv("GROQ_API_KEY","fictional-key")
+    database=load_database_settings()
+    comparison=load_company_comparison_settings()
+    other=database.model_copy(update={"user":comparison.user,"password":comparison.password})
+    # Local fixtures use the same pool code without pretending local PostgreSQL is hosted.
+    p=load_settings()
+    q="How do I cancel my order?"
+    qa="How can I cancel my order?"
+    settings=PublicDemoSettings(enabled=True,requests_per_minute=120)
+    primary=lambda:public_pool(database,"northstar")
+    secondary=lambda:public_pool(other,"harbor")
+    no_generation=Mock(side_effect=AssertionError("Warm workload tried generation"))
+    try:
+        for company,tenant,factory in [("northstar",tenant_a,primary),("harbor",tenant_b,secondary)]:
+            scope=make_scope(company,tenant,q,"cancel",p,3600)
+            CommerceCache(factory,pooled=True).save(scope,"\n\n".join(scope.facts),usage={"input_tokens":10,"output_tokens":2,"total_tokens":12})
+        # 100 real route-coordinator requests in an isolated database. The durable
+        # request counter is not bypassed, and no private or real customer data is used.
+        def request(i):
+            company,tenant,factory,days=("northstar",tenant_a,primary,30) if i%2==0 else ("harbor",tenant_b,secondary,14)
+            question=q if i%4<2 else qa
+            r=asyncio.run(answer_support(company,question,tenant,p,factory,
+                lambda:reserve(tenant_a,settings,engine=primary()),no_generation,perf_counter(),pooled=True))
+            assert r.cache_status==("exact_hit" if question==q else "semantic_hit")
+            assert f"{days} days" in r.answer and r.llm_calls==0
+            return r.elapsed_ms
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            timings=list(pool.map(request,range(100)))
+        assert len(timings)==100
+        no_generation.assert_not_called()
+        for factory,foreign in [(primary,tenant_b),(secondary,tenant_a)]:
+            with session_scope(factory()) as s:
+                assert s.scalar(select(CacheEntry.id)) is None
+                set_tenant(s,foreign)
+                assert s.scalar(select(CacheEntry.id)) is None
+        print(f"100 pooled commerce requests passed; p50={sorted(timings)[49]:.2f}ms p95={sorted(timings)[94]:.2f}ms")
+    finally:
+        close_public_pools()
