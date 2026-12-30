@@ -1,6 +1,8 @@
 # SmartCache AI — Release verification and benchmark
 **29 December 2026** | [Live dashboard](https://smartcache-ai.vercel.app/) | [Release PR #1](https://github.com/pallavivhalgade/smartcache-ai/pull/1)
 
+> Historical release snapshot. The Harbor behavior and browser-QA notes below describe that release, not the current system. For current routing, live configuration and newly rerun checks, see [Maintenance review, 30 December 2026](MAINTENANCE_2026-12-30.md). Original measurements are retained unchanged.
+
 ## Architecture
 
 ```mermaid

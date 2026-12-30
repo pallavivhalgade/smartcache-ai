@@ -85,8 +85,16 @@ aliases can be mapped to the same canonical question before lookup.
 The optional **semantic path** represents text as an embedding, a list of numbers,
 then retrieves the **top three** candidates using cosine similarity. It independently
 checks tenant, meaning, conditions, answer eligibility, freshness and compatibility.
-Similarity alone never authorizes reuse. Live semantic lookup is off in the hosted
-demo to avoid separate embedding-provider calls.
+Similarity alone never authorizes reuse. The hosted demo enables reviewed, precomputed
+MiniLM paraphrases and tenant-scoped equivalent support intents; it does not run
+unrestricted embedding retrieval or call a paid embedding API for arbitrary questions.
+
+## Maintenance verification
+
+See [the 30 December 2026 maintenance review](evaluation/MAINTENANCE_2026-12-30.md)
+for the current routing architecture, reproducible checks and explicit test limitations.
+The [recorded rerun](evaluation/maintenance_2026-12-30.json) is separate from the
+historical latency reports; offline times are not hosted API response times.
 
 ## Technology
 
