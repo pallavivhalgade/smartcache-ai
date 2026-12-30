@@ -321,3 +321,15 @@ No public deployment is subjected to an unbounded stress test. Production
 capacity depends on hosting and DB connection limits, cold starts, concurrent
 visitor traffic, and provider quotas. Never claim that a cache hit is always
 faster than a fresh generation; report observed p50/p95 under specified conditions.
+
+Observed after deployment (single browser session, not a controlled throughput
+benchmark): the first exact hit was 3,081 ms, three subsequent exact hits were
+248/282/244 ms, and a semantic hit was 263 ms. All five hits used zero new
+provider calls; the older record had a 4,302 ms exact hit. The two additional
+policy/privacy checks also made zero provider calls. Cold starts remain possible.
+
+For a deliberately bounded hosted check, run `python scripts/hosted_policy_probe.py`
+only with approval to send 12 public policy requests (three concurrent, no
+retries). This checks HTTP availability and the two distinct policy windows,
+not production cache capacity. Firefox receives viewport testing rather than
+a touch-device capability assertion; Chromium/WebKit/Edge use touch emulation.
