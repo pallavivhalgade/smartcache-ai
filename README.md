@@ -4,14 +4,14 @@
 
 **Multi-tenant LLM caching and observability platform with a bounded public demo.**
 
-[Live demo](https://smartcache-ai.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions) | [API reference](https://smartcache-ai.vercel.app/docs) | [Release & benchmark report](evaluation/RELEASE_VERIFICATION.md)
+[Live demo](https://smartcache-ai.vercel.app/) | [Source code](https://github.com/pallavivhalgade/smartcache-ai) | [GitHub Actions](https://github.com/pallavivhalgade/smartcache-ai/actions)
 
 The observability workspace reports request outcomes, latency, model usage and the recorded semantic evaluation. The bounded fictional support workload demonstrates cache safety. SmartCache AI checks for a safe, reusable answer before asking an LLM to generate
 another one. Its dashboard shows the answer source, response time, provider tokens
 used, and estimated tokens saved. The public demo needs no signup or visitor API key.
 
-The backend runs on **Vercel**, the database on **Neon PostgreSQL**, and live Northstar
-answers use **Groq**. The deployed website does not depend on a local laptop or server.
+The backend runs on **Vercel**, the database on **Neon PostgreSQL**, and both fictional companies
+use **Groq**. The deployed website does not depend on a local laptop or server.
 Free-tier limits, cold starts and external outages can still affect availability.
 
 ## Try the demo
@@ -19,8 +19,8 @@ Free-tier limits, cold starts and external outages can still affect availability
 1. Open the [live website](https://smartcache-ai.vercel.app/).
 2. Open **Request playground**, select **Northstar Gear** and ask: **How do I return unworn shoes?**
 3. Repeat the question. A compatible, unexpired saved answer can show **Exact match**.
-4. Ask **What is the process for returning shoes I have not worn?** to test a reviewed semantic match. Then ask **Can I return shoes worn outside?** to verify a changed condition needs a different answer.
-5. Select **Harbor Outfitters** to view its separate 14-day public return-policy sample.
+4. Ask **Can I return shoes worn outside?** A changed condition needs a different answer.
+5. Select **Harbor Outfitters** to try its separate 14-day policy and live support workflows.
 6. Open **Tenant isolation > Run company comparison** to compare Northstar's 30-day
    policy with Harbor's 14-day policy and verify their database boundaries.
 
@@ -29,24 +29,30 @@ limited to **2 fresh attempts per minute and 10 per UTC day**, shared across vis
 Cache hits do not use the fresh-generation allowance, but still use request allowance.
 The labeled offline preview is available without AI requests.
 
+## Grounded retail support
+
+Both tenants have separate fictional policy catalogs for returns, exchanges, wrong-size or wrong-item deliveries, damage, refunds, shipping, cancellation, order tracking and password resets. See the [public policy reference](https://smartcache-ai.vercel.app/demo/policies). No real store, customer account, or representative phone number is connected.
+
+- Stable policy questions answer directly, without an AI call or cache claim.
+- Unseen supported workflows invoke Groq to plan the order of approved facts. The backend validates the complete JSON plan and renders only those facts. It does not accept unconstrained model prose or forward raw customer questions to Groq for these workflows.
+- Exact hits reuse an unexpired, identical question. Meaning hits require a different wording with the same recognized intent, tenant, policy facts, provider/model and cache configuration. This is conservative intent matching, not arbitrary open-domain embedding similarity.
+- Uncovered or sensitive questions explain what is unknown and provide a fictional storefront support route. Provider or quota failure returns policy guidance without inserting a cache entry. Actual attempted calls are reported separately.
+- The isolated legacy comparison still uses approved static records to verify restricted database logins; those records are not counted as AI savings.
+
 ## Current capabilities
 
 | Capability | Implementation |
 | --- | --- |
 | Exact caching | Company-scoped PostgreSQL lookup before generation |
 | Cache validity | Expiry, reviewed answer admission and configuration compatibility checks |
-| Semantic caching | Live pgvector cosine retrieval over seven pinned, precomputed 384-dimensional MiniLM vectors for reviewed public questions |
-| Northstar Gear | Groq-generated answers and exact/guarded semantic caching |
-| Harbor Outfitters | Approved public policy sample and its own cache; no AI generation |
+| Semantic caching | Equivalent typed support intents with tenant/policy/model scope; reviewed Northstar MiniLM vectors |
+| Northstar Gear | 30-day fictional policy and grounded Groq support workflows |
+| Harbor Outfitters | 14-day fictional policy and grounded Groq support workflows |
 | Tenant isolation | Separate restricted database logins, immutable company bindings and forced row-level security |
 | Usage reporting | Provider-reported tokens separated from estimated cache savings |
 | Public access | Keyless, bounded fictional support demo |
 | Operator access | Separate bearer credential for protected API routes |
 | Private customer onboarding | Not implemented; company buttons select public demo companies |
-
-### Natural-language return-policy questions
-
-Both public companies answer supported return-window and eligibility variations from their own approved public policy. For example, “Can I return shoes after 14 days?” receives a negative answer for Harbor (14-day window) and a conditional answer for Northstar (30-day window). Questions with unrecognized conditions or private order information receive safe guidance instead. These deterministic policy replies use no generation, cache lookup or provider tokens and are labeled separately from exact and semantic cache hits. The original reviewed prompts still exercise the real cache and Groq path. This is bounded policy interpretation, not arbitrary open-ended question answering.
 
 ## Architecture
 
@@ -58,14 +64,11 @@ flowchart TD
     Policy --> Exact[Find a fresh, compatible answer for the selected company]
     Exact --> Database[(Neon PostgreSQL and pgvector)]
     Exact --> Cached[Return cached answer without a new AI call]
-    Exact --> Semantic[Exact miss: reviewed MiniLM vector lookup]
-    Semantic --> Database
-    Semantic --> Cached
-    Semantic --> Quota[Semantic miss: reserve generation allowance]
-    Quota --> Groq[Generate a Northstar answer through Groq]
+    Exact --> Quota[Cache miss: reserve generation allowance]
+    Quota --> Groq[Generate a validated support answer through Groq]
     Groq --> Admission[Check whether the answer is eligible to store]
     Admission --> Database
-    API --> Harbor[Harbor public sample with its own database login]
+    API --> Harbor[Harbor support with its own database login]
     Harbor --> Database
 ```
 
@@ -76,12 +79,14 @@ company filter. The server controls company bindings; visitors cannot supply a
 private tenant identifier to switch access.
 
 An **exact match** reuses an approved answer for the same effective question and
-compatible company, FAQ, prompt, model, settings and expiry. Different reviewed phrasings retain distinct exact keys; canonical equivalence is checked independently before semantic reuse.
+compatible company, FAQ, prompt, model, settings and expiry. Reviewed public question
+aliases can be mapped to the same canonical question before lookup.
 
 The optional **semantic path** represents text as an embedding, a list of numbers,
 then retrieves the **top three** candidates using cosine similarity. It independently
 checks tenant, meaning, conditions, answer eligibility, freshness and compatibility.
-Similarity alone never authorizes reuse. The hosted demo runs real PostgreSQL vector retrieval for seven reviewed prompts using pinned precomputed MiniLM embeddings, avoiding separate embedding-provider calls.
+Similarity alone never authorizes reuse. Live semantic lookup is off in the hosted
+demo to avoid separate embedding-provider calls.
 
 ## Technology
 
@@ -143,7 +148,6 @@ local launcher or private hosting environment variables.
 | SMARTCACHE_API_KEY | Separate private credential for protected operator endpoints |
 | CACHE_TTL_SECONDS | Cached-answer lifetime |
 | SEMANTIC_CACHE_ENABLED | Explicit semantic-lookup configuration |
-| PUBLIC_SEMANTIC_ENABLED | Enable bounded hosted semantic retrieval |
 | PUBLIC_DEMO_ENABLED | Enable bounded anonymous public access |
 | ISOLATION_DEMO_ENABLED | Enable the separately configured public company samples |
 
@@ -164,20 +168,21 @@ The full backend suite creates its own randomly named disposable PostgreSQL/pgve
 container and applies migrations. It does not use the development or hosted database,
 and does not substitute SQLite. Real LLM and embedding clients are blocked or mocked.
 
-Latest automated regression, verified **29 December 2026**:
+Verified on **15 December 2026**:
 
 | Check | Actual result |
 | --- | --- |
-| Published application backend suite | 338 passed, 1 skipped against isolated PostgreSQL |
+| Published application backend suite | 323 passed against isolated PostgreSQL |
 | Frontend behavior suite | 24 passed |
-| Earlier deployed browser interaction checks (15 Dec 2026) | 40 passed |
-| Earlier accessibility scans (15 Dec 2026) | No detected WCAG A/AA violations across nine automated scans |
+| Deployed browser interaction checks | 40 passed |
+| Accessibility scans | No detected WCAG A/AA violations across nine automated scans |
 | GitHub Actions | Completed successfully on the published repository |
 
-[View the verified CI run](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/52574322351).
+[View the verified CI run](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/49609008222).
 CI runs backend tests, dependency consistency, JavaScript syntax and frontend behavior
 checks. Browser interaction/accessibility checks were a separate review; they are not
-part of that GitHub workflow. Earlier browser checks used real public sample database routes and mocked AI responses. A subsequent 29 December live smoke test exercised real Groq generation and cache reuse.
+part of that GitHub workflow. Browser checks used real public sample database routes
+and mocked AI responses, so they did not consume new provider tokens.
 
 The separate full local workspace also contains five publishing-tool safety tests;
 those tools are not part of this public application package.
@@ -197,24 +202,12 @@ provider results do not establish real-world LLM quality or billing savings.
 
 An optional CPU-based, pinned MiniLM ONNX encoder supports 384-dimensional
 semantic caching without an OpenAI embedding key. The local demo can run with
-no inference API calls. The hosted public demo uses a precomputed vector fixture from this pinned encoder; unrestricted live embedding inference remains local. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
+no inference API calls. The hosted public demo remains unchanged; local
+embedding support is not a cloud deployment. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
 In a small fictional 42-case non-exact query diagnostic, the reviewed-question
 gate made four correct and zero incorrect semantic hits at 0.70; similarity-only
 made fourteen correct and seven incorrect hits. This is not a production
 accuracy, latency, or cost-savings claim.
-
-## Measured release results
-
-| Test | Result |
-| --- | --- |
-| Hosted warm-cache sample | 10/10 successful requests: five exact, five semantic |
-| Median exact / semantic latency | 1,179 ms / 1,941 ms |
-| New LLM calls and provider tokens during warm-cache sample | 0 / 0 |
-| Estimated tokens avoided in sample | Approximately 4,640 |
-| Offline MiniLM evaluation | 10,500 repeated decisions: 42 non-exact cases × 5 thresholds × 2 modes × 25 repetitions |
-| Reviewed-policy results at cosine threshold 0.70 | 4 correct hits, 0 incorrect per 42-case sweep |
-
-See the [release verification report](evaluation/RELEASE_VERIFICATION.md) for architecture, raw timings, reproducibility steps and limitations. These controlled samples do not represent general production traffic, billing savings, or 10,500 independent prompts. The upgraded branch was merged through [PR #1](https://github.com/pallavivhalgade/smartcache-ai/pull/1); [merge CI passed](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/52575844222).
 
 ## Repository structure
 
@@ -238,7 +231,7 @@ vercel.json           Vercel FastAPI deployment configuration
 - The public company selector demonstrates isolation; it is not customer login,
   signup, administration or billing.
 - Semantic matching needs a larger independent real-embedding evaluation before
-  wider production use. The hosted public demo currently supports only seven reviewed questions with precomputed vectors.
+  wider production use. It remains disabled in the hosted public demo.
 - Shared public limits, expiry, cold starts and provider outages affect the experience.
 - Physical-device, Safari/Firefox, screen-reader and sustained-load acceptance remain open.
 - Automated tests and accessibility scans are evidence within their measured scope,
@@ -260,8 +253,6 @@ independent policy gate. Existing cache identities are versioned to avoid
 reusing older entries without vector metadata.
 
 Open Tenant isolation and run the company comparison to check separate restricted
-logins and policies for the two fictional public companies. Real Groq generation is configured on the hosted deployment. Local operators can use the deterministic provider without claiming AI calls or token savings.
-
-### Live end-to-end smoke test (29 December 2026)
-
-Three controlled public requests with `openai/gpt-oss-20b`: fresh answer 3,165 ms (488 provider-reported tokens), exact cache hit 1,122 ms (zero new provider tokens), and semantic cache hit 1,840 ms (zero new provider tokens). The dashboard reported two avoided generation calls and approximately 928 estimated tokens saved. These are observations from one three-request test, not a sustained-load benchmark or billing guarantee. Two-company comparison also verified separate cached policies and blocked cross-company reads in both directions.
+logins and policies for the two fictional public companies. Real Groq generation
+requires a separately configured free-tier API key; the deterministic provider
+does not claim provider calls or token savings.

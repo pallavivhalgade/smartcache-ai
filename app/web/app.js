@@ -91,9 +91,9 @@ function resetSession(all=false) {
 function renderCompany() {
   const profile=workspaceProfile(state.company);
   $('#workspace-name').textContent=profile.name; $('#workspace-avatar').textContent=profile.initial;
-  $('#company-support-description').textContent=state.company === 'harbor' ? 'Harbor Outfitters · Approved return-policy sample, no AI call.' : state.mode === 'demo' ? 'Northstar · Hosted cache and deterministic sample answers.' : 'Northstar · hosted LLM request sample.';
-  $('#company-topic').textContent=state.company === 'harbor' ? 'Public return-policy sample' : 'Returns & password resets';
-  $('#generation-step-label').textContent=state.company === 'harbor' ? 'Load sample' : 'Fresh answer';
+  $('#company-support-description').textContent=workspaceProfile(state.company).name + ' · Fictional retail policies and grounded support';
+  $('#company-topic').textContent='Returns, exchanges, shipping, refunds and order support';
+  $('#generation-step-label').textContent='Fresh answer';
   $('#question').placeholder=profile.question;
   $('#company-switcher > div > p:last-child').textContent=`Showing ${profile.name}'s answers, history and metrics only. Both are public demo companies.`;
   document.querySelectorAll('.company-tabs button[data-company]').forEach(button => {
@@ -184,7 +184,7 @@ function updateMode() {
   const publicDemo = state.source === 'public';
   const sample = publicDemo && state.company === 'harbor';
   const provider = state.provider === 'groq' ? 'Groq' : state.provider === 'openai' ? 'OpenAI' : state.mode === 'demo' ? 'Demo provider' : 'Configured provider';
-  const label = preview ? 'Offline preview' : !state.ready ? 'Demo unavailable' : publicDemo ? sample ? 'Harbor · Public sample' : `Northstar · ${provider}` : state.mode === 'demo' ? 'Connected · Demo provider' : `Connected · ${provider}`;
+  const label = preview ? 'Offline preview' : !state.ready ? 'Demo unavailable' : publicDemo ? `${state.company === 'harbor' ? 'Harbor' : 'Northstar'} · ${provider}` : state.mode === 'demo' ? 'Connected · Demo provider' : `Connected · ${provider}`;
   $('#mode-pill').replaceChildren(element('i'),document.createTextNode(label));
   $('#mode-pill').className = `mode-pill ${preview ? '' : state.ready ? 'live' : 'unavailable'}`;
   $('#profile-status').textContent = label;
@@ -194,22 +194,22 @@ function updateMode() {
   $('#settings').hidden = Boolean(state.publicConfig?.enabled);
   $('.profile strong').textContent = state.publicConfig?.enabled ? 'Public access · No key needed' : 'Workspace access';
   document.body.dataset.publicDemo = String(publicDemo);
-  $('[data-step="semantic"]').hidden = publicDemo && (!state.semanticEnabled || sample);
-  document.querySelectorAll('.request-path b')[1].hidden = publicDemo && (!state.semanticEnabled || sample);
+  $('[data-step="semantic"]').hidden = publicDemo && !state.semanticEnabled;
+  document.querySelectorAll('.request-path b')[1].hidden = publicDemo && !state.semanticEnabled;
   $('#notice').classList.toggle('warning',!preview && !state.ready);
   $('#notice-text').replaceChildren();
   const strong = element('strong',preview ? "You're exploring the offline preview. " : !state.ready ? 'The public demo needs setup. ' : publicDemo ? 'Welcome to the public portfolio demo. ' : state.mode === 'demo' ? 'Connected to an offline demo provider. ' : 'Your workspace is connected. ');
-  const detail = preview ? 'Try sample support questions. No AI or database requests are made.' : !state.ready ? 'Please use the offline preview while the owner finishes setup.' : publicDemo && state.mode === 'demo' ? 'No key required. Requests use the real backend and database with deterministic sample answers. No AI generation, provider tokens or AI savings are claimed.' : publicDemo ? `No key or signup needed. Ask about returns or password resets and compare cache vs AI responses. Fresh AI answers are limited to ${state.publicConfig.generation_limit_per_minute ?? 2} per minute and ${state.publicConfig.generation_limit_per_day} per day, shared across visitors. Valid cached answers do not use the fresh-AI allowance.` : state.mode === 'demo' ? 'Requests use the real backend and database with deterministic demo answers. No AI quality or savings claims.' : `${provider} answers your questions. ${state.semanticEnabled ? 'Exact and semantic caching are enabled.' : 'Exact caching is enabled; semantic lookup is off.'} Usage follows your provider account plan and limits.`;
+  const detail = preview ? 'Try sample support questions. No AI or database requests are made.' : !state.ready ? 'Please use the offline preview while the owner finishes setup.' : publicDemo && state.mode === 'demo' ? 'No key required. Requests use the real backend and database with deterministic sample answers. No AI generation, provider tokens or AI savings are claimed.' : publicDemo ? `No key or signup needed. Ask about returns, exchanges, wrong deliveries, refunds, shipping and accounts. Stable policy answers use no AI. Fresh AI answers are limited to ${state.publicConfig.generation_limit_per_minute ?? 2} per minute and ${state.publicConfig.generation_limit_per_day} per day, shared across visitors. Valid cached answers do not use the fresh-AI allowance.` : state.mode === 'demo' ? 'Requests use the real backend and database with deterministic demo answers. No AI quality or savings claims.' : `${provider} answers your questions. ${state.semanticEnabled ? 'Exact and semantic caching are enabled.' : 'Exact caching is enabled; semantic lookup is off.'} Usage follows your provider account plan and limits.`;
   const hosting = publicDemo && state.publicConfig.hosting === 'cloud' ? 'Cloud hosted. No local server needs to stay running. ' : '';
   if (sample) strong.textContent='Harbor Outfitters public sample workspace. ';
-  $('#notice-text').append(strong,document.createTextNode(hosting + (publicDemo && state.semanticEnabled && !sample ? 'Semantic retrieval uses precomputed MiniLM vectors for reviewed questions. ' : '') + (sample ? 'Answers use Harbor\'s own approved 14-day policy and PostgreSQL cache. No AI generation, provider tokens, or claimed AI savings. Northstar history and answers remain separate.' : detail)));
+  $('#notice-text').append(strong,document.createTextNode(hosting + (publicDemo && state.semanticEnabled ? 'Meaning reuse is limited to reviewed paraphrases and equivalent support intents. ' : '') + detail));
   $('#notice-action').textContent = preview ? state.publicConfig?.enabled ? 'Use live demo ↗' : 'About this demo ↗' : 'Use offline preview ↗';
   $('#request-route').textContent=preview ? 'Offline example' : sample ? 'POST /demo/company/ask' : publicDemo ? 'POST /demo/ask' : 'POST /ask';
-  $('#overview-semantic').textContent=preview ? 'Illustrative preview only' : state.semanticEnabled && !sample ? (publicDemo ? 'Live pgvector · precomputed MiniLM' : 'Enabled · reviewed gate') : 'Disabled in this environment';
-  $('#overview-provider').textContent=preview ? 'Offline example · no API' : sample ? 'Approved sample · no API' : state.mode === 'demo' ? 'Demo provider · no API' : provider;
+  $('#overview-semantic').textContent=preview ? 'Illustrative preview only' : state.semanticEnabled ? (publicDemo ? 'Equivalent intent · reviewed MiniLM' : 'Enabled · reviewed gate') : 'Disabled in this environment';
+  $('#overview-provider').textContent=preview ? 'Offline example · no API' : state.mode === 'demo' ? 'Demo provider · no API' : provider;
   $('#metric-hits-note').textContent = preview ? 'Illustrative exact + semantic examples' : publicDemo ? 'Answers returned from PostgreSQL cache' : state.semanticEnabled ? 'Exact + semantic responses' : 'Exact-match responses';
   $('#metric-latency-note').textContent = 'Cache / AI requests only';
-  $('[data-step="generate"] i').textContent = publicDemo && (!state.semanticEnabled || sample) ? '2' : '3';
+  $('[data-step="generate"] i').textContent = publicDemo && !state.semanticEnabled ? '2' : '3';
 }
 function usePreview() {
   if (state.busy) { toast('Wait for the current question to finish.'); return; }
@@ -297,32 +297,19 @@ function renderAnswer(record) {
   const badges = element('div');
   badges.append(element('span',responseLabel(data),`result-tag ${classes[data.cache_status] || ''}`));
   if (record.source === 'preview') badges.append(element('span','Preview example','preview-label'));
-  else if (data.response_origin === 'policy') badges.append(element('span',data.cache_reason === 'grounded_public_policy' ? 'Approved company policy · No AI call' : 'Support guidance · No AI call','preview-label'));
+  else if (data.response_origin === 'policy') badges.append(element('span',data.llm_calls === 1 ? 'Policy fallback · AI attempted' : data.cache_reason === 'grounded_public_policy' ? 'Approved company policy · No AI call' : 'Support guidance · No AI call','preview-label'));
   else if (data.response_origin === 'cache') badges.append(element('span','From PostgreSQL cache','preview-label'));
   else if (data.response_origin === 'llm') badges.append(element('span','From Groq AI','preview-label'));
   else if (data.response_origin === 'sample') badges.append(element('span',`${workspaceProfile(record.company).name} public sample · No AI call`,'preview-label'));
   else if (data.model === 'offline-demo') badges.append(element('span','Connected demo provider','preview-label'));
   result.append(badges,element('p',data.answer,'answer-text'));
-  if (data.response_origin === 'policy' && data.cache_reason !== 'grounded_public_policy' && state.publicConfig?.questions) {
-    const options = element('div',undefined,'faq-options');
-    options.append(element('p','You can continue with one of these questions:'));
-    for (const question of workspaceProfile(state.company).questions) {
-      const button = element('button',question,'button secondary'); button.type='button';
-      button.addEventListener('click',() => {
-        if (state.busy) return;
-        $('#question').value=question; updateCharacters(); $('#question').focus();
-      });
-      options.append(button);
-    }
-    result.append(options);
-  }
   const explanations = {
     exact_hit:'A reusable answer was found for the same question and compatible workspace settings.',
-    semantic_hit:'A compatible answer was reused for reviewed wording with the same meaning. Similarity alone is never enough.',
+    semantic_hit:'A compatible answer was reused for equivalent support intent or reviewed paraphrase. Company, policy and conditions must match.',
     miss:'A new answer was prepared because no safe reusable answer was found.',
     bypass:'This question was kept out of the shared answer cache.',
   };
-  result.append(element('p',data.response_origin === 'sample' ? 'This approved public sample uses only the selected company\'s database login and cache records. No AI call or AI-token savings are claimed.' : data.response_origin === 'policy' ? (data.cache_reason === 'grounded_public_policy' ? 'Answer derived from the selected company’s approved return policy. No AI call or cache lookup.' : 'Local support guidance. No AI call, cache lookup, or API allowance used.') : (record.source === 'preview' ? 'Illustrative example only. ' : '') + (explanations[data.cache_status] || '') + (record.source === 'preview' ? ' No server cache, embeddings or AI calls were used.' : ''),'answer-explainer'));
+  result.append(element('p',data.response_origin === 'sample' ? 'This approved public sample uses only the selected company\'s database login and cache records. No AI call or AI-token savings are claimed.' : data.response_origin === 'policy' ? (data.llm_calls === 1 ? 'The AI response could not be validated; approved policy guidance was returned instead. No cache savings claimed.' : 'Grounded guidance from the selected company. No new AI call; no cache savings claimed.') : (record.source === 'preview' ? 'Illustrative example only. ' : '') + (explanations[data.cache_status] || '') + (record.source === 'preview' ? ' No server cache, embeddings or AI calls were used.' : ''),'answer-explainer'));
   const details = element('details',undefined,'answer-details'); details.append(element('summary','View request details'));
   const list = element('dl',undefined,'detail-grid');
   const pairs = [

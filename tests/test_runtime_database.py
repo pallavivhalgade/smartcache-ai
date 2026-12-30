@@ -365,24 +365,19 @@ def test_comparison_preserves_main_chat_cache_and_replaces_invalid_sample(compar
     assert main_cache.lookup(scope)==scope.approved_answer
 
 
-def test_single_public_company_routes_to_its_own_tenant_cache(comparison_pair,database_engine):
+def test_single_public_company_policies_bypass_cache(comparison_pair,database_engine):
     from app.company_comparison import EXACT_KEY,QUESTION
-    _,tenant_a,_,tenant_b,_,_,_=comparison_pair
     with TestClient(app) as client:
         harbor=client.post("/demo/company/ask",json={"company":"harbor","question":QUESTION})
         assert harbor.status_code==200 and "14 days" in harbor.json()["answer"]
-        assert harbor.json()["response_origin"]=="sample" and harbor.json()["llm_calls"]==0
+        assert harbor.json()["response_origin"]=="policy" and harbor.json()["llm_calls"]==0
+        assert harbor.json()["cache_status"]=="bypass"
         assert harbor.json()["llm_calls_saved"]==harbor.json()["estimated_tokens_saved"]==0
         with session_scope(database_engine) as session:
-            owners=list(session.scalars(select(CacheEntry.tenant_id).where(CacheEntry.exact_key==EXACT_KEY)))
-            assert owners==[tenant_b]
+            assert list(session.scalars(select(CacheEntry.tenant_id).where(CacheEntry.exact_key==EXACT_KEY)))==[]
         northstar=client.post("/demo/company/ask",json={"company":"northstar","question":QUESTION})
         assert "30 days" in northstar.json()["answer"]
-        again=client.post("/demo/company/ask",json={"company":"harbor","question":QUESTION})
-        assert again.json()["cache_status"]=="exact_hit" and "14 days" in again.json()["answer"]
-        assert again.json()["llm_calls_saved"]==0
-        config=client.get("/demo/config").json()
-        assert config["company_samples_enabled"] is True
+        assert client.get("/demo/config").json()["company_samples_enabled"] is True
 
 
 @pytest.mark.parametrize("payload", [
@@ -409,5 +404,23 @@ def test_company_sample_unknown_or_personal_text_never_reaches_database(comparis
 def test_company_sample_wrong_binding_fails_without_returning_another_company_answer(comparison_pair,monkeypatch):
     monkeypatch.setenv("ISOLATION_DEMO_TENANT_ID",str(uuid4()))
     with TestClient(app) as client:
-        response=client.post("/demo/company/ask",json={"company":"harbor","question":"What is your return policy?"})
+        response=client.post("/demo/isolation/compare",json={})
     assert response.status_code==503 and "answer" not in response.json()
+
+def test_commerce_cache_exact_semantic_and_tenant_boundaries(comparison_pair):
+    from types import SimpleNamespace
+    from app.commerce_support import CommerceCache, make_scope
+    first,tenant_a,second,tenant_b,_,_,_=comparison_pair
+    p=SimpleNamespace(generation_provider="groq",generation_model="test",generation_max_output_tokens=512)
+    q="I received the wrong shoe size. What should I do?"
+    paraphrase="The incorrect size arrived. Can I exchange it?"
+    a=make_scope("northstar",tenant_a,q,"wrong_size",p,3600)
+    b=make_scope("harbor",tenant_b,q,"wrong_size",p,3600)
+    ca,cb=CommerceCache(lambda:first),CommerceCache(lambda:second)
+    ca.save(a,"\n\n".join(a.facts),usage={"input_tokens":100,"output_tokens":20,"total_tokens":120})
+    assert ca.find(a)[0]=="exact_hit"
+    assert ca.find(make_scope("northstar",tenant_a,paraphrase,"wrong_size",p,3600))[0]=="semantic_hit"
+    assert cb.find(b) is None
+    cb.save(b,"\n\n".join(b.facts),usage={"input_tokens":100,"output_tokens":20,"total_tokens":120})
+    assert "14 days" in cb.find(b)[1] and "30 days" in ca.find(a)[1]
+    assert ca.find(make_scope("northstar",tenant_a,"My shoes arrived damaged","damaged",p,3600)) is None

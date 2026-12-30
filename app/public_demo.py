@@ -82,7 +82,7 @@ def demo_config():
             company_samples_enabled = False
         return {"enabled": True, "configured": True, "mode": provider.app_mode,
                 "provider": provider.generation_provider, "semantic_enabled": public_semantic_enabled(),
-                "semantic_scope": "Reviewed public questions; pinned precomputed MiniLM vectors" if public_semantic_enabled() else None,
+                "semantic_scope": "Reviewed MiniLM paraphrases and tenant-scoped equivalent support intent" if public_semantic_enabled() else None,
                 "generation_limit_per_day": settings.generations_per_day,
                 "generation_limit_per_minute": settings.generations_per_minute,
                 "hosting": "cloud" if load_deployment_settings().cloud else "local",
@@ -150,48 +150,40 @@ async def demo_company_comparison(request: CompanyComparisonRequest):
 async def public_company_ask(request: PublicCompanyQuestionRequest):
     """Only allowlisted public sample companies; never accept a private tenant ID."""
     started = perf_counter()
-    settings, _, primary_tenant = configuration()
+    settings, provider, primary_tenant = configuration()
+    from app.commerce_support import answer_support, local_answer, policy_result
+    from app.database import create_database_engine
     try:
         comparison = load_company_comparison_settings()
         if not comparison.enabled:
             raise HTTPException(404, "Public company samples are not enabled.")
-        from app.company_comparison import QUESTION, SAMPLES, load_company_sample
-        sample = SAMPLES[0 if request.company == "northstar" else 1]
-        if request.question not in (QUESTION, "How do I return unworn shoes?"):
-            clarification = public_clarification(request.question)
-            answer = return_policy_answer(request.question, days=sample["days"])
-            if answer:
-                return public_policy_response(answer, started)
-            return public_policy_response(clarification or
-                "I can explain this company's return window, unworn-shoe eligibility and final-sale exclusions. "
-                "Please ask a general policy question without personal order details.", started,
-                reason="clarification_needed" if clarification else "public_sample_topics_only")
+        local = local_answer(request.company, request.question)
+        if local:
+            return policy_result(local[0], started, local[1])
         database = load_database_settings()
         if comparison.tenant_id == primary_tenant or comparison.user == database.user:
             raise HTTPException(503, "Separate company access is being configured.")
-        def run():
-            from app.database import create_database_engine
-            reserve(primary_tenant,settings)
-            engine = None
-            try:
-                if request.company == "northstar":
-                    engine = runtime_engine()
-                    return load_company_sample(engine,primary_tenant,SAMPLES[0])[0]
-                engine = create_database_engine(database.model_copy(update={"user":comparison.user,"password":comparison.password}))
-                return load_company_sample(engine,comparison.tenant_id,SAMPLES[1])[0]
-            finally:
-                if engine is not None:
-                    engine.dispose()
-        data = await asyncio.wait_for(asyncio.to_thread(run),timeout=45)
-        hit = data["cache_status"] == "exact_hit"
-        return AnswerResponse(answer=data["answer"],model="approved-public-company-sample",request_id=str(uuid4()),
-            elapsed_ms=round((perf_counter()-started)*1000,3),cache_status="exact_hit" if hit else "miss",
-            cache_reason="fresh_exact_match" if hit else "approved_sample_loaded",response_origin="sample",
-            llm_calls=0,llm_calls_saved=0,estimated_tokens_saved=0)
+        tenant = primary_tenant if request.company == "northstar" else comparison.tenant_id
+        factory = runtime_engine if request.company == "northstar" else lambda: create_database_engine(
+            database.model_copy(update={"user": comparison.user, "password": comparison.password}))
+        return await asyncio.wait_for(answer_support(
+            request.company, request.question, tenant, provider, factory,
+            lambda: reserve(primary_tenant, settings),
+            lambda: reserve(primary_tenant, settings, generation=True), started), timeout=45)
     except (SQLAlchemyError,ValidationError):
-        raise HTTPException(503,"The public company sample is temporarily unavailable. No AI call was made.") from None
+        raise HTTPException(503,"The public company support service is temporarily unavailable.") from None
     except asyncio.TimeoutError:
-        raise HTTPException(504,"The company sample request timed out. Please try later.") from None
+        raise HTTPException(504,"The company support request timed out. Please try later.") from None
+
+
+@router.get("/policies")
+def demo_policies():
+    """Public fictional policies, not personal customer data."""
+    configuration()
+    from app.commerce_support import COMPANIES, facts_for
+    return {"fictional": True, "companies": {
+        key: {"name": value["name"], "facts": facts_for(key)}
+        for key, value in COMPANIES.items()}}
 
 
 def reserve(tenant, settings, *, generation=False):
@@ -248,16 +240,11 @@ async def demo_ask(request: PublicQuestionRequest):
         raise
     # Whole-question recognition only. Unsupported/personal text is not sent out.
     if canonical_question(request.question) not in PUBLIC_QUESTIONS:
-        from app.company_comparison import SAMPLES
-        answer = return_policy_answer(request.question, days=SAMPLES[0]["days"])
-        if answer:
-            return public_policy_response(answer, started)
-        clarification = public_clarification(request.question)
-        return AnswerResponse(
-            answer=clarification or "I can help with shoe returns and password resets. What would you like help with? Please do not share passwords or personal account details.",
-            model="public-faq-policy", request_id=str(uuid4()), elapsed_ms=round((perf_counter()-started)*1000, 3),
-            cache_status="bypass", cache_reason="clarification_needed" if clarification else "public_faq_only", response_origin="policy",
-            llm_calls=0, llm_calls_saved=0, estimated_tokens_saved=0)
+        from app.commerce_support import answer_support
+        return await asyncio.wait_for(answer_support(
+            "northstar", request.question, tenant, provider, runtime_engine,
+            lambda: reserve(tenant, settings),
+            lambda: reserve(tenant, settings, generation=True), started), timeout=45)
     try:
         await asyncio.to_thread(reserve, tenant, settings)
         scope, _ = prepare_scope(request.question, tenant)
