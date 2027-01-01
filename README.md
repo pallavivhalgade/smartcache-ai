@@ -56,21 +56,39 @@ Both tenants have separate fictional policy catalogs for returns, exchanges, wro
 
 ## Architecture
 
+The public commerce route uses a policy gate before caching or generation. The protected/legacy FAQ route has its own reviewed embedding retrieval path.
+
 ```mermaid
 flowchart TD
-    Browser[Browser dashboard and chatbot] --> API[FastAPI on Vercel]
-    API --> Policy[Validate input and approved support topic]
-    Policy --> Guidance[Local support guidance or clarification]
-    Policy --> Exact[Find a fresh, compatible answer for the selected company]
-    Exact --> Database[(Neon PostgreSQL and pgvector)]
-    Exact --> Cached[Return cached answer without a new AI call]
-    Exact --> Quota[Cache miss: reserve generation allowance]
-    Quota --> Groq[Generate a validated support answer through Groq]
-    Groq --> Admission[Check whether the answer is eligible to store]
-    Admission --> Database
-    API --> Harbor[Harbor support with its own database login]
-    Harbor --> Database
+    UI["Browser dashboard or API client"] --> API["FastAPI on Vercel"]
+    API --> ROUTE["Server-owned company binding and input validation"]
+    ROUTE --> POLICY["Stable policy, private or unsupported question"]
+    POLICY --> RESPONSE["Policy guidance / clarification; no model call"]
+    ROUTE --> WORKFLOW["Supported retail workflow"]
+    WORKFLOW --> QUOTA["Durable request allowance"]
+    QUOTA --> EXACT["Indexed exact lookup"]
+    EXACT -->|Miss| INTENT["Equivalent typed intent + compatible context"]
+    EXACT -->|Hit| METRICS["Return answer and usage / latency metrics"]
+    INTENT -->|Safe hit| METRICS
+    INTENT -->|Miss| GEN["Reserve generation allowance"]
+    GEN --> GROQ["Groq: structured JSON plan of approved facts"]
+    GROQ --> VALID["Validate plan, render approved facts"]
+    GROQ --> FALLBACK["Provider failure or invalid plan: policy fallback"]
+    GEN --> FALLBACK
+    FALLBACK --> METRICS
+    VALID --> ADMIT["Eligible answer admitted to cache"]
+    ADMIT --> METRICS
+    API --> LEGACY["Separate reviewed FAQ path"]
+    LEGACY --> VECTOR["Guarded pgvector/MiniLM lookup"]
+    VECTOR --> METRICS
+    EXACT --> DB[("Neon PostgreSQL: tenant RLS, roles, quotas, cache")]
+    INTENT --> DB
+    QUOTA --> DB
+    ADMIT --> DB
+    VECTOR --> DB
 ```
+
+**Implementation:** [public API and quota](app/public_demo.py) · [commerce routing and admission](app/commerce_support.py) · [exact cache](app/exact_cache.py) · [guarded vector retrieval](app/semantic_cache.py) · [role checks and isolation](app/tenant_isolation.py) · [database sessions and pools](app/database.py) · [browser observability](app/web/app.js).
 
 A **tenant** is a company. Every cache entry belongs to a tenant, and lookups include
 its identity. PostgreSQL also enforces **row-level security**, a database rule that
@@ -95,6 +113,8 @@ See [the 30 December 2026 maintenance review](evaluation/MAINTENANCE_2026-12-30.
 for the current routing architecture, reproducible checks and explicit test limitations.
 The [recorded rerun](evaluation/maintenance_2026-12-30.json) is separate from the
 historical latency reports; offline times are not hosted API response times.
+
+That maintenance session recorded 347 Python tests passed, 127 skipped (Docker unavailable), 24 frontend tests passed, 300/300 primary and 40/40 follow-up offline routing cases passed, and 120/120 warm in-memory requests completed. These checks are separate from the full CI run below.
 
 ## Technology
 
@@ -176,6 +196,12 @@ The full backend suite creates its own randomly named disposable PostgreSQL/pgve
 container and applies migrations. It does not use the development or hosted database,
 and does not substitute SQLite. Real LLM and embedding clients are blocked or mocked.
 
+### Latest recorded GitHub Actions verification
+
+The [30 December 2026 push run](https://github.com/pallavivhalgade/smartcache-ai/actions/runs/52793339479) on source commit `7b5639e` completed with an overall **failure**. The isolated PostgreSQL backend suite passed **473 tests (1 skipped, 1 warning)**; dependency, JavaScript and browser responsiveness checks succeeded, and the separate native Safari WebDriver smoke job passed. WebKit's responsiveness check then failed on touch emulation, and the later Microsoft Edge steps were skipped. Hosted-policy smoke was not run. These results do not establish production browser/device coverage; the failed check needs investigation and rerun.
+
+### Historical verification
+
 Verified on **15 December 2026**:
 
 | Check | Actual result |
@@ -210,8 +236,7 @@ provider results do not establish real-world LLM quality or billing savings.
 
 An optional CPU-based, pinned MiniLM ONNX encoder supports 384-dimensional
 semantic caching without an OpenAI embedding key. The local demo can run with
-no inference API calls. The hosted public demo remains unchanged; local
-embedding support is not a cloud deployment. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
+no inference API calls. The local encoder is not unrestricted hosted inference; the public demo uses the separate reviewed vectors and typed-intent path described below. See [setup and benchmark results](evaluation/LOCAL_EMBEDDINGS.md).
 In a small fictional 42-case non-exact query diagnostic, the reviewed-question
 gate made four correct and zero incorrect semantic hits at 0.70; similarity-only
 made fourteen correct and seven incorrect hits. This is not a production
@@ -239,9 +264,9 @@ vercel.json           Vercel FastAPI deployment configuration
 - The public company selector demonstrates isolation; it is not customer login,
   signup, administration or billing.
 - Semantic matching needs a larger independent real-embedding evaluation before
-  wider production use. It remains disabled in the hosted public demo.
+  wider production use. The hosted public demo is restricted to equivalent typed intents and reviewed vectors; arbitrary open-domain semantic reuse is not enabled.
 - Shared public limits, expiry, cold starts and provider outages affect the experience.
-- Physical-device, Safari/Firefox, screen-reader and sustained-load acceptance remain open.
+- Production physical-device, complete cross-browser, screen-reader and sustained-load acceptance remain open; the isolated native Safari smoke is not full production device acceptance.
 - Automated tests and accessibility scans are evidence within their measured scope,
   not production certification or a service-level guarantee.
 
